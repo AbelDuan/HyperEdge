@@ -1,0 +1,40 @@
+package com.ziadzero.hyperedge.core.model
+
+enum class EdgeSide {
+    LEFT,
+    RIGHT,
+}
+
+enum class GestureDirection {
+    STRAIGHT,
+    DIAGONAL_UP,
+    DIAGONAL_DOWN,
+}
+
+/**
+ * Kept in Phase 1 data model so Phase 2 can add LONG swipe without breaking config schema.
+ */
+enum class SwipeLength {
+    SHORT,
+    LONG,
+}
+
+enum class EdgeAction(val id: String) {
+    NONE("none"),
+    BACK("back"),
+    HOME("home"),
+    RECENTS("recents"),
+    PREVIOUS_APP("previous_app"),
+    NOTIFICATIONS("notifications"),
+    CONTROL_CENTER("control_center"),
+    FLOATING_WINDOW("floating_window"),
+    ONE_HANDED("one_handed"),
+    SPLIT_SCREEN("split_screen"),
+    SCREEN_OFF("screen_off"),
+    SCREENSHOT("screenshot");
+
+    companion object {
+        fun fromId(id: String?): EdgeAction =
+            entries.firstOrNull { it.id == id } ?: NONE
+    }
+}

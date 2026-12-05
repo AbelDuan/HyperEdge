@@ -1,0 +1,343 @@
+package com.ziadzero.hyperedge.core.gesture
+
+import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.model.EdgeSide
+import com.ziadzero.hyperedge.core.model.GestureDirection
+import com.ziadzero.hyperedge.core.model.EdgeAction
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+
+/**
+ * Pure Kotlin edge gesture state machine mirroring HyperOS `GesturesBackTouchProcessor`:
+ * - Clean single spatial threshold (`effectiveOffsetPx > triggerPx`) for arming and instant
+ *   disarming on slide-back without any sticky pull-back lockouts.
+ * - Fast-flick support (`speed > 2 px/ms`) guarded by a retreat check so quick cancellations
+ *   never trigger accidentally.
+ * - 3-direction classification with hysteresis and diagonal offset scaling.
+ */
+class GestureEngine {
+
+    companion object {
+        const val ACTION_DOWN = 0
+        const val ACTION_UP = 1
+        const val ACTION_MOVE = 2
+        const val ACTION_CANCEL = 3
+
+        private const val MIN_ACTIVATE_INWARD_DX_DP = 6.5f
+        private const val MIN_ACTIVATE_DIST_DP = 10f
+        private const val MIN_ACTIVATE_DIAG_DX_DP = 5.5f
+        private const val VERTICAL_REJECT_DY_DP = 18f
+        private const val VERTICAL_REJECT_MAX_DX_DP = 5f
+        private const val OUTWARD_REJECT_DX_DP = -4f
+        private const val MAX_SWIPE_ANGLE_DEG = 74f
+
+        private const val MIN_DIAGONAL_DY_DP = 12f
+        private const val DIRECTION_LOCK_MIN_DX_DP = 10f
+        private const val DIRECTION_HYSTERESIS_DEG = 6f
+
+        private const val DIAGONAL_OFFSET_GAIN = 1.45f
+        private const val FAST_FLICK_SPEED_PX_PER_MS = 2.0f
+        private const val FAST_FLICK_MIN_OFFSET_DP = 20f
+        private const val RETREAT_GUARD_DP = 8f
+        private const val MAX_PROGRESS = 1.35f
+    }
+
+    private enum class State {
+        IDLE,
+        TRACKING,
+        ACTIVE,
+        REJECTED,
+    }
+
+    sealed interface GestureEvent {
+        data object None : GestureEvent
+
+        data class PilferAndStart(
+            val side: EdgeSide,
+            val downY: Float,
+            val direction: GestureDirection,
+            val action: EdgeAction,
+            val progress: Float,
+            val effectiveOffsetPx: Float,
+        ) : GestureEvent
+
+        data class Update(
+            val side: EdgeSide,
+            val downY: Float,
+            val direction: GestureDirection,
+            val action: EdgeAction,
+            val progress: Float,
+            val effectiveOffsetPx: Float,
+            val armed: Boolean,
+            val justArmed: Boolean,
+        ) : GestureEvent
+
+        data class Commit(
+            val side: EdgeSide,
+            val direction: GestureDirection,
+            val action: EdgeAction,
+        ) : GestureEvent
+
+        data object Cancel : GestureEvent
+    }
+
+    private var state = State.IDLE
+    private var activeSide = EdgeSide.RIGHT
+    private var downX = 0f
+    private var downY = 0f
+    private var peakEffectiveOffset = 0f
+    private var lastEffectiveOffset = 0f
+    private var currentDirection = GestureDirection.STRAIGHT
+    private var armed = false
+
+    fun isTrackingOrActive(): Boolean = state == State.TRACKING || state == State.ACTIVE
+
+    fun reset() {
+        state = State.IDLE
+        armed = false
+        peakEffectiveOffset = 0f
+        lastEffectiveOffset = 0f
+        currentDirection = GestureDirection.STRAIGHT
+    }
+
+    fun onMotionEvent(
+        actionMasked: Int,
+        pointerCount: Int,
+        x: Float,
+        y: Float,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        density: Float,
+        isLandscape: Boolean,
+        config: EdgeConfig,
+        downTimeMs: Long = 0L,
+        eventTimeMs: Long = 0L,
+    ): GestureEvent {
+        if (screenWidthPx <= 0 || screenHeightPx <= 0 || density <= 0f) {
+            reset()
+            return GestureEvent.None
+        }
+
+        if (actionMasked == ACTION_DOWN) {
+            return handleDown(x, y, screenWidthPx, screenHeightPx, density, isLandscape, config)
+        }
+
+        if (state == State.IDLE || state == State.REJECTED) {
+            if (actionMasked == ACTION_UP || actionMasked == ACTION_CANCEL) {
+                reset()
+            }
+            return GestureEvent.None
+        }
+
+        if (actionMasked == ACTION_CANCEL || pointerCount > 1) {
+            val wasActive = state == State.ACTIVE
+            reset()
+            return if (wasActive) GestureEvent.Cancel else GestureEvent.None
+        }
+
+        return when (actionMasked) {
+            ACTION_MOVE -> handleMove(x, y, density, config)
+            ACTION_UP -> handleUp(config, downTimeMs, eventTimeMs, density)
+            else -> GestureEvent.None
+        }
+    }
+
+    private fun handleDown(
+        x: Float,
+        y: Float,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        density: Float,
+        isLandscape: Boolean,
+        config: EdgeConfig,
+    ): GestureEvent {
+        reset()
+        if (!config.masterEnabled) return GestureEvent.None
+        if (isLandscape && config.disableInLandscape) return GestureEvent.None
+
+        val leftHit = isPointInHandle(x, y, EdgeSide.LEFT, screenWidthPx, screenHeightPx, density, config)
+        val rightHit = isPointInHandle(x, y, EdgeSide.RIGHT, screenWidthPx, screenHeightPx, density, config)
+        val side = when {
+            leftHit -> EdgeSide.LEFT
+            rightHit -> EdgeSide.RIGHT
+            else -> return GestureEvent.None
+        }
+
+        state = State.TRACKING
+        activeSide = side
+        downX = x
+        downY = y
+        peakEffectiveOffset = 0f
+        lastEffectiveOffset = 0f
+        currentDirection = GestureDirection.STRAIGHT
+        armed = false
+        return GestureEvent.None
+    }
+
+    private fun handleMove(
+        x: Float,
+        y: Float,
+        density: Float,
+        config: EdgeConfig,
+    ): GestureEvent {
+        val inwardDx = if (activeSide == EdgeSide.LEFT) x - downX else downX - x
+        val dy = y - downY
+        val dist = hypot(inwardDx, dy)
+        val angleDeg = (atan2(-dy.toDouble(), inwardDx.toDouble()) * 180.0 / PI).toFloat()
+
+        if (state == State.TRACKING) {
+            val outwardRejectPx = OUTWARD_REJECT_DX_DP * density
+            val verticalRejectDyPx = VERTICAL_REJECT_DY_DP * density
+            val verticalRejectMaxDxPx = VERTICAL_REJECT_MAX_DX_DP * density
+
+            if (inwardDx < outwardRejectPx ||
+                (abs(dy) > verticalRejectDyPx && inwardDx < verticalRejectMaxDxPx)
+            ) {
+                state = State.REJECTED
+                return GestureEvent.None
+            }
+
+            val minInwardPx = MIN_ACTIVATE_INWARD_DX_DP * density
+            val minDistPx = MIN_ACTIVATE_DIST_DP * density
+            val minDiagDxPx = MIN_ACTIVATE_DIAG_DX_DP * density
+            val canActivate = (inwardDx >= minInwardPx || (dist >= minDistPx && inwardDx >= minDiagDxPx)) &&
+                abs(angleDeg) <= MAX_SWIPE_ANGLE_DEG
+
+            if (canActivate) {
+                state = State.ACTIVE
+                val effOffset = computeEffectiveOffset(inwardDx, dist)
+                lastEffectiveOffset = effOffset
+                peakEffectiveOffset = effOffset
+                currentDirection = classifyDirection(angleDeg, dy, density, config.diagonalAngleDeg, previous = null)
+                val triggerPx = config.triggerDistanceDp * density
+                val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
+                val action = config.handleFor(activeSide).actionFor(currentDirection)
+                return GestureEvent.PilferAndStart(
+                    side = activeSide,
+                    downY = downY,
+                    direction = currentDirection,
+                    action = action,
+                    progress = progress,
+                    effectiveOffsetPx = effOffset,
+                )
+            }
+            return GestureEvent.None
+        }
+
+        // State.ACTIVE
+        if (inwardDx >= DIRECTION_LOCK_MIN_DX_DP * density) {
+            currentDirection = classifyDirection(angleDeg, dy, density, config.diagonalAngleDeg, currentDirection)
+        }
+
+        val effOffset = computeEffectiveOffset(inwardDx, dist)
+        lastEffectiveOffset = effOffset
+        if (effOffset > peakEffectiveOffset) {
+            peakEffectiveOffset = effOffset
+        }
+
+        val triggerPx = config.triggerDistanceDp * density
+        val wasArmed = armed
+        armed = effOffset > triggerPx
+        val justArmed = !wasArmed && armed
+        val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
+        val action = config.handleFor(activeSide).actionFor(currentDirection)
+
+        return GestureEvent.Update(
+            side = activeSide,
+            downY = downY,
+            direction = currentDirection,
+            action = action,
+            progress = progress,
+            effectiveOffsetPx = effOffset,
+            armed = armed,
+            justArmed = justArmed,
+        )
+    }
+
+    private fun handleUp(
+        config: EdgeConfig,
+        downTimeMs: Long,
+        eventTimeMs: Long,
+        density: Float,
+    ): GestureEvent {
+        val wasActive = state == State.ACTIVE
+        val elapsedMs = if (eventTimeMs > downTimeMs) eventTimeMs - downTimeMs else 0L
+        val isRetreating = (peakEffectiveOffset - lastEffectiveOffset) >= RETREAT_GUARD_DP * density
+        val fastFlick = elapsedMs > 0L &&
+            !isRetreating &&
+            lastEffectiveOffset >= FAST_FLICK_MIN_OFFSET_DP * density &&
+            (lastEffectiveOffset / elapsedMs.toFloat()) > FAST_FLICK_SPEED_PX_PER_MS
+
+        val shouldCommit = wasActive && (armed || fastFlick)
+        val side = activeSide
+        val dir = currentDirection
+        val action = config.handleFor(side).actionFor(dir)
+        reset()
+        return when {
+            shouldCommit -> GestureEvent.Commit(side, dir, action)
+            wasActive -> GestureEvent.Cancel
+            else -> GestureEvent.None
+        }
+    }
+
+    private fun computeEffectiveOffset(inwardDx: Float, dist: Float): Float =
+        if (inwardDx <= 0f) 0f else minOf(dist, inwardDx * DIAGONAL_OFFSET_GAIN)
+
+    private fun classifyDirection(
+        angleDeg: Float,
+        dy: Float,
+        density: Float,
+        thresholdDeg: Float,
+        previous: GestureDirection?,
+    ): GestureDirection {
+        val enterUp = thresholdDeg
+        val enterDown = -thresholdDeg
+        val exitUp = (thresholdDeg - DIRECTION_HYSTERESIS_DEG).coerceAtLeast(8f)
+        val exitDown = -exitUp
+        val minDiagDyPx = MIN_DIAGONAL_DY_DP * density
+
+        return when (previous) {
+            GestureDirection.DIAGONAL_UP -> when {
+                angleDeg >= exitUp -> GestureDirection.DIAGONAL_UP
+                angleDeg <= enterDown && dy >= minDiagDyPx -> GestureDirection.DIAGONAL_DOWN
+                else -> GestureDirection.STRAIGHT
+            }
+
+            GestureDirection.DIAGONAL_DOWN -> when {
+                angleDeg <= exitDown -> GestureDirection.DIAGONAL_DOWN
+                angleDeg >= enterUp && -dy >= minDiagDyPx -> GestureDirection.DIAGONAL_UP
+                else -> GestureDirection.STRAIGHT
+            }
+
+            GestureDirection.STRAIGHT, null -> when {
+                angleDeg >= enterUp && -dy >= minDiagDyPx -> GestureDirection.DIAGONAL_UP
+                angleDeg <= enterDown && dy >= minDiagDyPx -> GestureDirection.DIAGONAL_DOWN
+                else -> GestureDirection.STRAIGHT
+            }
+        }
+    }
+
+    @Suppress("NOTHING_TO_INLINE")
+    private inline fun isPointInHandle(
+        x: Float,
+        y: Float,
+        side: EdgeSide,
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        density: Float,
+        config: EdgeConfig,
+    ): Boolean {
+        val handle = config.handleFor(side)
+        if (!handle.enabled) return false
+        val widthPx = handle.widthDp * density
+        val xMatch = when (side) {
+            EdgeSide.LEFT -> x in 0f..widthPx
+            EdgeSide.RIGHT -> x in (screenWidthPx - widthPx)..screenWidthPx.toFloat()
+        }
+        if (!xMatch) return false
+        val (top, bottom) = handle.computeVerticalBoundsPx(screenHeightPx)
+        return y in top..bottom
+    }
+}

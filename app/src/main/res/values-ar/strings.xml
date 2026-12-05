@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HyperEdge</string>
+    <string name="xposed_description">إيماءات حواف لنظام HyperOS</string>
+
+    <string name="status_active">شغال</string>
+    <string name="status_inactive">غير مفعّل</string>
+    <string name="status_pill_active">شغال</string>
+    <string name="status_pill_inactive">غير مفعّل</string>
+    <string name="status_inactive_desc">فعّل HyperEdge من LSPosed على SystemUI واللانشر، وبعدها اعملهم إعادة تشغيل.</string>
+
+    <string name="master_enable">إيماءات الحواف</string>
+    <string name="master_state_both">الجنبين</string>
+    <string name="master_state_left">الشمال بس</string>
+    <string name="master_state_right">اليمين بس</string>
+    <string name="master_state_paused">متوقف</string>
+
+    <string name="preview_hint">اضغط على أي جنب أو أمر للتعديل</string>
+    <string name="handle_disabled_hint">الجنب متوقف</string>
+
+    <string name="tab_right_handle">اليمين</string>
+    <string name="tab_left_handle">الشمال</string>
+    <string name="handle_enabled">تفعيل الجنب</string>
+
+    <string name="section_gestures">أوامر السحب</string>
+    <string name="dir_straight">مستقيم</string>
+    <string name="dir_diagonal_up">مايل لفوق</string>
+    <string name="dir_diagonal_down">مايل لتحت</string>
+
+    <string name="section_dimensions">الحجم والمكان</string>
+    <string name="slider_width">العرض</string>
+    <string name="slider_height">الطول</string>
+    <string name="slider_position">المكان</string>
+    <string name="slider_alpha">الشفافية</string>
+
+    <string name="section_behavior">الحساسية والخيارات</string>
+    <string name="slider_trigger_distance">مسافة السحب</string>
+    <string name="slider_diagonal_angle">زاوية الميل</string>
+    <string name="toggle_haptic">الاهتزاز</string>
+    <string name="toggle_haptic_sub">اهتزاز خفيف عند التفعيل</string>
+    <string name="toggle_landscape">تعطيل بالعرض</string>
+    <string name="toggle_landscape_sub">إيقاف في الألعاب والفيديو</string>
+    <string name="toggle_badge">إظهار اسم الأمر</string>
+    <string name="toggle_badge_sub">عرض الاسم أثناء السحب</string>
+
+    <string name="reset_defaults">إرجاع الإعدادات الافتراضية</string>
+    <string name="reset_confirm_title">إرجاع الإعدادات؟</string>
+    <string name="reset_confirm_body">هترجع كل أوامر السحب والسلايدرز للوضع الافتراضي.</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_confirm_reset">إرجاع</string>
+    <string name="choose_action">اختر الأمر</string>
+
+    <string name="cat_navigation">التنقل</string>
+    <string name="cat_system">النظام</string>
+    <string name="cat_screen">الشاشة</string>
+
+    <string name="restart_ui_cd">إعادة تشغيل الواجهة واللانشر</string>
+    <string name="restart_ui_title">إعادة تشغيل الواجهة واللانشر؟</string>
+    <string name="restart_ui_body">لتطبيق التعديلات فوراً (يحتاج روت).</string>
+    <string name="restart_ui_confirm">إعادة تشغيل</string>
+    <string name="restart_ui_failed">مفيش صلاحية روت</string>
+
+    <string name="info_cd">عن التطبيق</string>
+    <string name="info_title">عن التطبيق</string>
+    <string name="info_developer">المطور</string>
+    <string name="info_github">GitHub</string>
+    <string name="info_repo_name">Ziadzero0/HyperEdge</string>
+    <string name="info_status">LSPosed</string>
+    <string name="info_scopes">التطبيقات المستهدفة</string>
+    <string name="info_scopes_val">SystemUI، اللانشر</string>
+    <string name="info_maintenance">خيارات</string>
+    <string name="reset_slider_cd">إرجاع القيمة</string>
+
+    <string name="action_none">بدون</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_home">الرئيسية</string>
+    <string name="action_recents">الأخيرة</string>
+    <string name="action_previous_app">التطبيق السابق</string>
+    <string name="action_notifications">الإشعارات</string>
+    <string name="action_control_center">مركز التحكم</string>
+    <string name="action_floating_window">نافذة عائمة</string>
+    <string name="action_one_handed">وضع اليد الواحدة</string>
+    <string name="action_split_screen">تقسيم الشاشة</string>
+    <string name="action_screen_off">قفل الشاشة</string>
+    <string name="action_screenshot">لقطة شاشة</string>
+</resources>
