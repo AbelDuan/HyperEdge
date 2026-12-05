@@ -11,6 +11,8 @@ object EdgePrefs {
     const val KEY_CONFIG_JSON = "config_json"
     const val ACTION_CONFIG_UPDATED = "com.ziadzero.hyperedge.ACTION_CONFIG_UPDATED"
     const val EXTRA_CONFIG_JSON = "config_json"
+    const val ACTION_EXECUTE_ACTION = "com.ziadzero.hyperedge.ACTION_EXECUTE_ACTION"
+    const val EXTRA_ACTION_ID = "action_id"
 }
 
 data class HandleConfig(

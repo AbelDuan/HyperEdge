@@ -138,7 +138,7 @@ jobs:
               echo "## HyperEdge v${VER}"
             fi
             echo ""
-            echo "3-direction edge swipe gestures for HyperOS with native bezel visuals, HyperOS Sidebar priority, and zero system_server hooks."
+            echo "3-direction edge swipe gestures integrated natively into HyperOS's GestureStubView with native bezel visuals and zero system_server hooks."
             echo ""
             if [ -n "$PREV_TAG" ]; then
               echo "### Changes"
@@ -148,7 +148,7 @@ jobs:
             fi
             echo "### Requirements"
             echo "- Android 13+ (HyperOS 1 / 2 / 3)"
-            echo "- LSPosed Framework (`com.android.systemui`, Launcher)"
+            echo '- LSPosed Framework (`com.android.systemui`, Launcher)'
           } > dist/RELEASE_NOTES.md
 
       - name: Clean Up Keystore File

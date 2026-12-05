@@ -1,4 +1,4 @@
-package com.ziadzero.hyperedge.xposed.systemui
+package com.ziadzero.hyperedge.xposed.overlay
 
 import android.animation.ValueAnimator
 import android.content.Context
@@ -17,19 +17,19 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
-import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.xposed.EdgeLog
 import de.robv.android.xposed.XposedHelpers
 import kotlin.math.abs
 import kotlin.math.min
 
 /**
- * Authentic HyperOS edge gesture indicator hosted inside SystemUI.
- * Loads HyperOS's own `gesture_back_background` & `gesture_back_arrow` bitmaps from the active
- * HyperOS/POCO Launcher package and replicates `BackGestureUtils` + `GestureBackArrowView` physics
- * verbatim, adding smooth 120Hz chevron rotation for Straight / Diagonal Up / Diagonal Down.
+ * Authentic HyperOS edge gesture indicator hosted inside the active Launcher/GestureStub Looper.
+ * Loads HyperOS's own `gesture_back_background` & `gesture_back_arrow` bitmaps directly from the
+ * active Launcher resources (or peer launcher packages) and replicates `BackGestureUtils` +
+ * `GestureBackArrowView` physics verbatim with smooth 120Hz chevron rotation.
  */
 internal class EdgeGestureIndicatorView(context: Context) : View(context) {
 
@@ -37,6 +37,8 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         private val CUBIC_EASE_OUT = DecelerateInterpolator(1.5f)
         private val QUAD_EASE_OUT = DecelerateInterpolator()
         private val LAUNCHER_PACKAGES = listOf("com.mi.android.globallauncher", "com.miui.home")
+        private const val TYPE_MAGNIFICATION_OVERLAY = 2027
+        private const val TYPE_APPLICATION_OVERLAY = 2038
     }
 
     private val density = context.resources.displayMetrics.density
@@ -102,64 +104,77 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
     }
 
     private fun loadHyperResources(context: Context) {
+        if (tryLoadBitmapsFromPackage(context.resources, context.packageName)) return
         for (pkg in LAUNCHER_PACKAGES) {
+            if (pkg == context.packageName) continue
             val loaded = runCatching {
                 val pkgCtx = context.createPackageContext(pkg, 0)
-                val res = pkgCtx.resources
-                val bgId = res.getIdentifier("gesture_back_background", "drawable", pkg)
-                val arrowId = res.getIdentifier("gesture_back_arrow", "drawable", pkg)
-                if (bgId == 0 || arrowId == 0) return@runCatching false
-
-                val leftBg = BitmapFactory.decodeResource(res, bgId) ?: return@runCatching false
-                val matrix = Matrix().apply {
-                    postScale(1f, 1f)
-                    postRotate(180f)
-                }
-                val rightBg = Bitmap.createBitmap(
-                    leftBg, 0, 0, leftBg.width, leftBg.height, matrix, true
-                )
-                val arrow = BitmapFactory.decodeResource(res, arrowId) ?: return@runCatching false
-
-                leftBgBitmap = leftBg
-                rightBgBitmap = rightBg
-                arrowBitmap = arrow
-                EdgeLog.d(
-                    "Loaded native HyperOS bitmaps from $pkg " +
-                        "(bg=${leftBg.width}x${leftBg.height}, arrow=${arrow.width}x${arrow.height})"
-                )
-                true
+                tryLoadBitmapsFromPackage(pkgCtx.resources, pkg)
             }.getOrDefault(false)
             if (loaded) return
         }
         EdgeLog.d("Using vector fallback matching HyperOS GestureBackArrowView")
     }
 
+    private fun tryLoadBitmapsFromPackage(res: android.content.res.Resources, pkg: String): Boolean =
+        runCatching {
+            val bgId = res.getIdentifier("gesture_back_background", "drawable", pkg)
+            val arrowId = res.getIdentifier("gesture_back_arrow", "drawable", pkg)
+            if (bgId == 0 || arrowId == 0) return false
+
+            val leftBg = BitmapFactory.decodeResource(res, bgId) ?: return false
+            val matrix = Matrix().apply {
+                postScale(1f, 1f)
+                postRotate(180f)
+            }
+            val rightBg = Bitmap.createBitmap(
+                leftBg, 0, 0, leftBg.width, leftBg.height, matrix, true
+            )
+            val arrow = BitmapFactory.decodeResource(res, arrowId) ?: return false
+
+            leftBgBitmap = leftBg
+            rightBgBitmap = rightBg
+            arrowBitmap = arrow
+            EdgeLog.d(
+                "Loaded native HyperOS bitmaps from $pkg " +
+                    "(bg=${leftBg.width}x${leftBg.height}, arrow=${arrow.width}x${arrow.height})"
+            )
+            true
+        }.getOrDefault(false)
+
     fun attachIfNeeded(wm: WindowManager) {
         if (attached) return
         EdgeLog.safeRun("Indicator.attach") {
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.MATCH_PARENT,
-                2026, // WindowManager.LayoutParams.TYPE_DISPLAY_OVERLAY
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                title = "HyperEdgeIndicator"
-                runCatching {
-                    val current: Int = XposedHelpers.getIntField(this, "privateFlags")
-                    XposedHelpers.setIntField(this, "privateFlags", current or 0x20000000)
-                }
+            val lp = buildOverlayParams(TYPE_MAGNIFICATION_OVERLAY)
+            val addedPrimary = runCatching { wm.addView(this, lp) }.isSuccess
+            if (!addedPrimary) {
+                lp.type = TYPE_APPLICATION_OVERLAY
+                wm.addView(this, lp)
             }
-            wm.addView(this, lp)
             attached = true
         }
     }
+
+    private fun buildOverlayParams(windowType: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            title = "HyperEdgeIndicator"
+            runCatching {
+                val current: Int = XposedHelpers.getIntField(this, "privateFlags")
+                XposedHelpers.setIntField(this, "privateFlags", current or 0x20000000)
+            }
+        }
 
     fun updateGesture(
         side: EdgeSide,

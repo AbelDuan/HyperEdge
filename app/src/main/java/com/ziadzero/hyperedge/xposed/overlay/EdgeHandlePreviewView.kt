@@ -1,4 +1,4 @@
-package com.ziadzero.hyperedge.xposed.systemui
+package com.ziadzero.hyperedge.xposed.overlay
 
 import android.content.Context
 import android.content.res.Configuration
@@ -20,6 +20,11 @@ import de.robv.android.xposed.XposedHelpers
  */
 internal class EdgeHandlePreviewView(context: Context) : View(context) {
 
+    companion object {
+        private const val TYPE_MAGNIFICATION_OVERLAY = 2027
+        private const val TYPE_APPLICATION_OVERLAY = 2038
+    }
+
     private val density = context.resources.displayMetrics.density
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val rect = RectF()
@@ -36,7 +41,7 @@ internal class EdgeHandlePreviewView(context: Context) : View(context) {
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                2026, // WindowManager.LayoutParams.TYPE_DISPLAY_OVERLAY
+                TYPE_MAGNIFICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -52,7 +57,11 @@ internal class EdgeHandlePreviewView(context: Context) : View(context) {
                     XposedHelpers.setIntField(this, "privateFlags", current or 0x20000000)
                 }
             }
-            wm.addView(this, lp)
+            val addedPrimary = runCatching { wm.addView(this, lp) }.isSuccess
+            if (!addedPrimary) {
+                lp.type = TYPE_APPLICATION_OVERLAY
+                wm.addView(this, lp)
+            }
             attached = true
         }
     }

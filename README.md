@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  3-direction edge swipe gestures for HyperOS with native bezel visuals, Sidebar priority, and zero <code>system_server</code> hooks.
+  3-direction edge swipe gestures integrated natively into HyperOS's GestureStubView with native bezel visuals and zero <code>system_server</code> hooks.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 - **3 Directions per Edge:** Configure independent **Left** and **Right** handles with **Straight**, **Swipe Up**, and **Swipe Down** actions.
 - **Native HyperOS Visuals & Feel:** Uses HyperOS's own edge wave and arrow graphics with smooth directional rotation and pull-back cancellation.
 - **12 Quick Actions:** Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
-- **Built-In Compatibility Fixes:** Yields automatically to HyperOS's Sidebar area, prevents keyboard hiding on swipe start, and eliminates the Recents touch delay.
+- **Native HyperOS Integration:** Hooks directly into Launcher's `GestureStubView` so docked Floating Windows, HyperOS Sidebar, app gesture-exclusion zones, lockscreen, keyboard edges, taps, and vertical edge scrolling behave identically to stock HyperOS—plus a fix for the Recents touch delay.
 - **Live Settings & Preview:** Interactive edge & angle preview, HyperOS-style sliders with one-tap default reset, and quick SystemUI/Launcher restart from the top bar.
 
 ---
@@ -43,8 +43,8 @@ Get the latest APK from [Releases](https://github.com/Ziadzero0/HyperEdge/releas
 <details>
 <summary>Technical Notes &amp; Building</summary>
 
-- **Zero `system_server` hooks:** Gesture monitoring, visual indicator, and actions run cleanly inside SystemUI (`com.android.systemui`).
-- **Keyboard & Sidebar safe:** Leaves Launcher's `GestureStubView` window bounds intact while checking `Settings.Secure["sidebar_bounds"]` in real time.
+- **Native `GestureStubView` host:** Gesture capture, composite `TouchableRegion` sizing, and 120Hz bezel visuals run inside HyperOS / POCO Launcher's `GestureStubView` (below `DockAssistantView` and `MiuiBubbles`, with zero global SPY input monitors and zero `system_server` hooks).
+- **Lightweight SystemUI executor:** `com.android.systemui` only receives committed non-Back actions via foreground broadcast to invoke native system controllers.
 - **Signing:** Release builds sign with `RELEASE_KEYSTORE_*` environment variables (CI) or `~/.signing/hyperedge-signing.properties` (local), falling back to the debug keystore if unconfigured.
 
 ```bash
