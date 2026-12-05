@@ -150,6 +150,7 @@ fun InteractivePhonePreview(
                             side = selectedSide,
                             direction = GestureDirection.DIAGONAL_UP,
                             action = activeHandle.diagonalUpAction,
+                            appPackage = activeHandle.diagonalUpAppPackage,
                             enabled = config.masterEnabled && activeHandle.enabled,
                             onClick = { onPickDirection(GestureDirection.DIAGONAL_UP) },
                         )
@@ -157,6 +158,7 @@ fun InteractivePhonePreview(
                             side = selectedSide,
                             direction = GestureDirection.STRAIGHT,
                             action = activeHandle.straightAction,
+                            appPackage = activeHandle.straightAppPackage,
                             enabled = config.masterEnabled && activeHandle.enabled,
                             onClick = { onPickDirection(GestureDirection.STRAIGHT) },
                         )
@@ -164,6 +166,7 @@ fun InteractivePhonePreview(
                             side = selectedSide,
                             direction = GestureDirection.DIAGONAL_DOWN,
                             action = activeHandle.diagonalDownAction,
+                            appPackage = activeHandle.diagonalDownAppPackage,
                             enabled = config.masterEnabled && activeHandle.enabled,
                             onClick = { onPickDirection(GestureDirection.DIAGONAL_DOWN) },
                         )
@@ -186,6 +189,7 @@ private fun PreviewDirectionChip(
     side: EdgeSide,
     direction: GestureDirection,
     action: EdgeAction,
+    appPackage: String?,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
@@ -225,7 +229,7 @@ private fun PreviewDirectionChip(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = actionLabel(action),
+                    text = resolveActionDisplayLabel(action, appPackage),
                     style = MaterialTheme.typography.labelLarge,
                     color = if (assigned) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if (assigned) FontWeight.SemiBold else FontWeight.Normal,

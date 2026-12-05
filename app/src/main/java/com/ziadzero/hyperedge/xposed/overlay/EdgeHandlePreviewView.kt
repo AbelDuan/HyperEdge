@@ -12,7 +12,7 @@ import android.view.View
 import android.view.WindowManager
 import com.ziadzero.hyperedge.core.config.EdgeConfig
 import com.ziadzero.hyperedge.xposed.EdgeLog
-import de.robv.android.xposed.XposedHelpers
+import com.ziadzero.hyperedge.xposed.Reflect
 
 /**
  * Lightweight non-touchable edge handle strip overlay.
@@ -53,8 +53,8 @@ internal class EdgeHandlePreviewView(context: Context) : View(context) {
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 title = "HyperEdgeHandles"
                 runCatching {
-                    val current: Int = XposedHelpers.getIntField(this, "privateFlags")
-                    XposedHelpers.setIntField(this, "privateFlags", current or 0x20000000)
+                    val current = Reflect.getIntField(this, "privateFlags")
+                    Reflect.setIntField(this, "privateFlags", current or 0x20000000)
                 }
             }
             val addedPrimary = runCatching { wm.addView(this, lp) }.isSuccess
@@ -64,6 +64,12 @@ internal class EdgeHandlePreviewView(context: Context) : View(context) {
             }
             attached = true
         }
+    }
+
+    fun detach(wm: WindowManager) {
+        if (!attached) return
+        runCatching { wm.removeViewImmediate(this) }
+        attached = false
     }
 
     fun applyConfig(newConfig: EdgeConfig) {

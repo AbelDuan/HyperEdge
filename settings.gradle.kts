@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HyperEdge"
-include(":xposed-api", ":app")
+include(":app")

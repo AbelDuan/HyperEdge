@@ -1,12 +1,15 @@
 package com.ziadzero.hyperedge.xposed.launcher
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.database.ContentObserver
 import android.graphics.Region
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
+import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -15,29 +18,23 @@ import com.ziadzero.hyperedge.core.config.EdgePrefs
 import com.ziadzero.hyperedge.core.gesture.GestureEngine
 import com.ziadzero.hyperedge.core.gesture.GestureEngine.GestureEvent
 import com.ziadzero.hyperedge.core.gesture.StubRegionCalculator
+import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.xposed.ConfigBridge
 import com.ziadzero.hyperedge.xposed.EdgeLog
+import com.ziadzero.hyperedge.xposed.HookRegistry
+import com.ziadzero.hyperedge.xposed.Reflect
 import com.ziadzero.hyperedge.xposed.overlay.EdgeGestureIndicatorView
 import com.ziadzero.hyperedge.xposed.overlay.EdgeHandlePreviewView
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
 import java.lang.ref.WeakReference
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Native gesture host inside HyperOS / POCO Launcher's `GestureStubView` (`GestureStubLeft` /
- * `GestureStubRight`). By running inside `GestureStubView` instead of a global SPY monitor:
- * - HyperEdge inherits WindowManager Z-order below `DockAssistantView` (Sidebar) & `MiuiBubbles`
- *   (docked Floating Windows).
- * - `GestureStubView` & `libmiinputflinger.so` (`PenetrateType::GESTURE_STUB`) natively handle
- *   `SystemGestureExclusionListener`, lockscreen/status-bar/NoBack blocking, quick taps, >=150ms
- *   long presses, and vertical scrolls without stealing touches.
- * - Visual feedback & haptic ticks run on `GestureStubView`'s own Looper thread at 120Hz with zero
- *   IPC; only committed non-Back actions are dispatched to SystemUI via foreground broadcast.
+ * `GestureStubRight`), ported to libxposed API 102 with atomic Hot Reload support.
  */
 internal object LauncherGestureStubHook {
 
@@ -52,6 +49,7 @@ internal object LauncherGestureStubHook {
     private val gestureEngine = GestureEngine()
     private val bootstrapped = AtomicBoolean(false)
 
+    @Volatile private var appContextRef: Context? = null
     @Volatile private var stubLooper: Looper? = null
     @Volatile private var stubHandler: Handler? = null
     @Volatile private var windowManager: WindowManager? = null
@@ -61,136 +59,154 @@ internal object LauncherGestureStubHook {
     @Volatile private var leftStubRef: WeakReference<View>? = null
     @Volatile private var rightStubRef: WeakReference<View>? = null
     @Volatile private var redirectionHelperClass: Class<*>? = null
+    @Volatile private var navObserver: ContentObserver? = null
 
     // Touch stream state accessed strictly on stubLooper.
     private var handlingCurrentStream = false
     private var savedDownEvent: MotionEvent? = null
 
-    fun init(lpparam: XC_LoadPackage.LoadPackageParam) {
-        val cl = lpparam.classLoader
-        val stubClass = XposedHelpers.findClassIfExists(CLS_GESTURE_STUB_VIEW, cl)
-        val processorClass = XposedHelpers.findClassIfExists(CLS_TOUCH_PROCESSOR, cl)
+    fun init(registry: HookRegistry, cl: ClassLoader) {
+        val stubClass = Reflect.findClass(CLS_GESTURE_STUB_VIEW, cl)
+        val processorClass = Reflect.findClass(CLS_TOUCH_PROCESSOR, cl)
         if (stubClass == null || processorClass == null) {
-            EdgeLog.d("GestureStubView or GesturesBackTouchProcessor not found in ${lpparam.packageName}; skipping")
+            EdgeLog.d("GestureStubView or GesturesBackTouchProcessor not found; skipping")
             return
         }
-        redirectionHelperClass = XposedHelpers.findClassIfExists(CLS_REDIRECTION_HELPER, cl)
+        redirectionHelperClass = Reflect.findClass(CLS_REDIRECTION_HELPER, cl)
 
-        XposedBridge.hookAllMethods(stubClass, "onAttachedToWindow", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                EdgeLog.safeRun("GestureStub.onAttachedToWindow") {
-                    val view = param.thisObject as? View ?: return
-                    when (resolveSide(view)) {
-                        EdgeSide.LEFT -> leftStubRef = WeakReference(view)
-                        EdgeSide.RIGHT -> rightStubRef = WeakReference(view)
-                        null -> Unit
+        registry.hookAllMethods("launcher.stub.attached", stubClass, "onAttachedToWindow") { chain ->
+            val result = chain.proceed()
+            EdgeLog.safeRun("GestureStub.onAttachedToWindow") {
+                val view = chain.thisObject as? View ?: return@safeRun
+                trackStubView(view)
+                bootstrapOnce(view)
+                refreshStubLayoutAndRegion(view, ConfigBridge.currentConfig)
+            }
+            result
+        }
+
+        registry.hookAllMethods("launcher.stub.windowParam", stubClass, "getGestureStubWindowParam") { chain ->
+            val result = chain.proceed()
+            EdgeLog.safeRun("GestureStub.getGestureStubWindowParam") {
+                val stubView = chain.thisObject as? View ?: return@safeRun
+                val lp = result as? WindowManager.LayoutParams ?: return@safeRun
+                val side = resolveSide(stubView) ?: return@safeRun
+                val config = ConfigBridge.currentConfig
+                val dm = stubView.resources.displayMetrics
+                val isLandscape =
+                    stubView.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val nativeWidth = readIntFieldOrDefault(stubView, "mGestureStubSize", lp.width)
+                lp.width = StubRegionCalculator.computeDesiredWindowWidthPx(
+                    nativeStubWidthPx = nativeWidth,
+                    handle = config.handleFor(side),
+                    masterEnabled = config.masterEnabled,
+                    isLandscape = isLandscape,
+                    disableInLandscape = config.disableInLandscape,
+                    density = dm.density,
+                )
+            }
+            result
+        }
+
+        registry.hookAllMethods("launcher.stub.touchRegion", stubClass, "updateTouchRegion") { chain ->
+            val result = chain.proceed()
+            EdgeLog.safeRun("GestureStub.updateTouchRegion") {
+                val stubView = chain.thisObject as? View ?: return@safeRun
+                val insetsInfo = chain.args.getOrNull(0) ?: return@safeRun
+                val side = resolveSide(stubView) ?: return@safeRun
+                val lastRegion = runCatching {
+                    Reflect.getObjectField(stubView, "mLastTouchableRegion") as? Region
+                }.getOrNull() ?: return@safeRun
+                val natBounds = lastRegion.bounds
+                val nativeWidth = readIntFieldOrDefault(stubView, "mGestureStubSize", stubView.width)
+                val res = stubView.resources
+                val dm = res.displayMetrics
+                val (_, screenH) = currentScreenSize(stubView)
+                val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val config = ConfigBridge.currentConfig
+                val rects = StubRegionCalculator.computeTouchableRects(
+                    side = side,
+                    windowLeft = stubView.left,
+                    windowWidth = stubView.width,
+                    screenHeight = screenH,
+                    nativeStubWidthPx = nativeWidth,
+                    nativeTop = natBounds.top,
+                    nativeBottom = natBounds.bottom,
+                    handle = config.handleFor(side),
+                    masterEnabled = config.masterEnabled,
+                    isLandscape = isLandscape,
+                    disableInLandscape = config.disableInLandscape,
+                    density = dm.density,
+                )
+                val customRegion = Region()
+                for (r in rects) {
+                    customRegion.op(r.left, r.top, r.right, r.bottom, Region.Op.UNION)
+                }
+                Reflect.callMethod(insetsInfo, "setTouchableRegion", customRegion)
+            }
+            result
+        }
+
+        registry.hookAllMethods("launcher.stub.processPointer", processorClass, "processPointerEvent") { chain ->
+            var skipOriginal = false
+            EdgeLog.safeRun("GesturesBackTouchProcessor.processPointerEvent") {
+                val event = chain.args.getOrNull(0) as? MotionEvent ?: return@safeRun
+                val stubView = chain.args.getOrNull(1) as? View ?: return@safeRun
+                val processor = chain.thisObject ?: return@safeRun
+                val action = event.actionMasked
+                val (screenW, screenH) = currentScreenSize(stubView)
+                val res = stubView.resources
+                val density = res.displayMetrics.density
+                val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val config = ConfigBridge.currentConfig
+
+                if (action == MotionEvent.ACTION_DOWN) {
+                    recycleSavedDown()
+                    val side = resolveSide(stubView)
+                    if (!shouldHandleInHyperEdge(
+                            side = side,
+                            rawX = event.rawX,
+                            rawY = event.rawY,
+                            screenWidthPx = screenW,
+                            screenHeightPx = screenH,
+                            density = density,
+                            isLandscape = isLandscape,
+                            config = config,
+                        )
+                    ) {
+                        handlingCurrentStream = false
+                        gestureEngine.reset()
+                        return@safeRun
                     }
-                    bootstrapOnce(view)
-                    refreshStubLayoutAndRegion(view, ConfigBridge.currentConfig)
-                }
-            }
-        })
 
-        XposedBridge.hookAllMethods(stubClass, "getGestureStubWindowParam", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                EdgeLog.safeRun("GestureStub.getGestureStubWindowParam") {
-                    val stubView = param.thisObject as? View ?: return
-                    val lp = param.result as? WindowManager.LayoutParams ?: return
-                    val side = resolveSide(stubView) ?: return
-                    val config = ConfigBridge.currentConfig
-                    val dm = stubView.resources.displayMetrics
-                    val isLandscape =
-                        stubView.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    val nativeWidth = readIntFieldOrDefault(stubView, "mGestureStubSize", lp.width)
-                    lp.width = StubRegionCalculator.computeDesiredWindowWidthPx(
-                        nativeStubWidthPx = nativeWidth,
-                        handle = config.handleFor(side),
-                        masterEnabled = config.masterEnabled,
+                    handlingCurrentStream = true
+                    savedDownEvent = MotionEvent.obtain(event)
+                    Reflect.setIntField(processor, "mSwipeStatus", SWIPE_STATUS_BREAK)
+                    Reflect.setIntField(processor, "mDragDirection", -1)
+                    skipOriginal = true
+
+                    gestureEngine.onMotionEvent(
+                        actionMasked = action,
+                        pointerCount = event.pointerCount,
+                        x = event.rawX,
+                        y = event.rawY,
+                        screenWidthPx = screenW,
+                        screenHeightPx = screenH,
+                        density = density,
                         isLandscape = isLandscape,
-                        disableInLandscape = config.disableInLandscape,
-                        density = dm.density,
+                        config = config,
+                        downTimeMs = event.downTime,
+                        eventTimeMs = event.eventTime,
                     )
+                    return@safeRun
                 }
-            }
-        })
 
-        XposedBridge.hookAllMethods(stubClass, "updateTouchRegion", object : XC_MethodHook() {
-            override fun afterHookedMethod(param: MethodHookParam) {
-                EdgeLog.safeRun("GestureStub.updateTouchRegion") {
-                    val stubView = param.thisObject as? View ?: return
-                    val insetsInfo = param.args.getOrNull(0) ?: return
-                    val side = resolveSide(stubView) ?: return
-                    val lastRegion = runCatching {
-                        XposedHelpers.getObjectField(stubView, "mLastTouchableRegion") as? Region
-                    }.getOrNull() ?: return
-                    val natBounds = lastRegion.bounds
-                    val nativeWidth = readIntFieldOrDefault(stubView, "mGestureStubSize", stubView.width)
-                    val res = stubView.resources
-                    val dm = res.displayMetrics
-                    val (_, screenH) = currentScreenSize(stubView)
-                    val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    val config = ConfigBridge.currentConfig
-                    val rects = StubRegionCalculator.computeTouchableRects(
-                        side = side,
-                        windowLeft = stubView.left,
-                        windowWidth = stubView.width,
-                        screenHeight = screenH,
-                        nativeStubWidthPx = nativeWidth,
-                        nativeTop = natBounds.top,
-                        nativeBottom = natBounds.bottom,
-                        handle = config.handleFor(side),
-                        masterEnabled = config.masterEnabled,
-                        isLandscape = isLandscape,
-                        disableInLandscape = config.disableInLandscape,
-                        density = dm.density,
-                    )
-                    val customRegion = Region()
-                    for (r in rects) {
-                        customRegion.op(r.left, r.top, r.right, r.bottom, Region.Op.UNION)
-                    }
-                    XposedHelpers.callMethod(insetsInfo, "setTouchableRegion", customRegion)
-                }
-            }
-        })
+                if (!handlingCurrentStream) return@safeRun
 
-        XposedBridge.hookAllMethods(processorClass, "processPointerEvent", object : XC_MethodHook() {
-            override fun beforeHookedMethod(param: MethodHookParam) {
-                EdgeLog.safeRun("GesturesBackTouchProcessor.processPointerEvent") {
-                    val event = param.args.getOrNull(0) as? MotionEvent ?: return
-                    val stubView = param.args.getOrNull(1) as? View ?: return
-                    val action = event.actionMasked
-                    val (screenW, screenH) = currentScreenSize(stubView)
-                    val res = stubView.resources
-                    val density = res.displayMetrics.density
-                    val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                    val config = ConfigBridge.currentConfig
-
-                    if (action == MotionEvent.ACTION_DOWN) {
-                        recycleSavedDown()
-                        val side = resolveSide(stubView)
-                        if (!shouldHandleInHyperEdge(
-                                side = side,
-                                rawX = event.rawX,
-                                rawY = event.rawY,
-                                screenWidthPx = screenW,
-                                screenHeightPx = screenH,
-                                density = density,
-                                isLandscape = isLandscape,
-                                config = config,
-                            )
-                        ) {
-                            handlingCurrentStream = false
-                            gestureEngine.reset()
-                            return
-                        }
-
-                        handlingCurrentStream = true
-                        savedDownEvent = MotionEvent.obtain(event)
-                        XposedHelpers.setIntField(param.thisObject, "mSwipeStatus", SWIPE_STATUS_BREAK)
-                        XposedHelpers.setIntField(param.thisObject, "mDragDirection", -1)
-                        param.result = null
-
-                        gestureEngine.onMotionEvent(
+                skipOriginal = true
+                when (action) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val result = gestureEngine.onMotionEvent(
                             actionMasked = action,
                             pointerCount = event.pointerCount,
                             x = event.rawX,
@@ -203,116 +219,159 @@ internal object LauncherGestureStubHook {
                             downTimeMs = event.downTime,
                             eventTimeMs = event.eventTime,
                         )
-                        return
-                    }
-
-                    if (!handlingCurrentStream) return
-
-                    when (action) {
-                        MotionEvent.ACTION_MOVE -> {
-                            param.result = null
-                            val result = gestureEngine.onMotionEvent(
-                                actionMasked = action,
-                                pointerCount = event.pointerCount,
-                                x = event.rawX,
-                                y = event.rawY,
-                                screenWidthPx = screenW,
-                                screenHeightPx = screenH,
-                                density = density,
-                                isLandscape = isLandscape,
-                                config = config,
-                                downTimeMs = event.downTime,
-                                eventTimeMs = event.eventTime,
-                            )
-                            if (!gestureEngine.isTrackingOrActive()) {
-                                requestRedirect(savedDownEvent)
-                                handlingCurrentStream = false
-                                recycleSavedDown()
-                                XposedHelpers.setIntField(param.thisObject, "mSwipeStatus", SWIPE_STATUS_NONE)
-                                XposedHelpers.setIntField(param.thisObject, "mDragDirection", -1)
-                                runOnStubThread { indicatorView?.dismiss() }
-                                return
-                            }
-                            when (result) {
-                                is GestureEvent.PilferAndStart -> {
-                                    runOnStubThread {
-                                        indicatorView?.updateGesture(
-                                            side = result.side,
-                                            downY = result.downY,
-                                            direction = result.direction,
-                                            action = result.action,
-                                            effectiveOffsetPx = result.effectiveOffsetPx,
-                                            armed = false,
-                                            showBadge = config.showActionBadge,
-                                        )
-                                    }
-                                }
-                                is GestureEvent.Update -> {
-                                    if (result.justArmed && config.hapticEnabled) {
-                                        triggerTick()
-                                    }
-                                    runOnStubThread {
-                                        indicatorView?.updateGesture(
-                                            side = result.side,
-                                            downY = result.downY,
-                                            direction = result.direction,
-                                            action = result.action,
-                                            effectiveOffsetPx = result.effectiveOffsetPx,
-                                            armed = result.armed,
-                                            showBadge = config.showActionBadge,
-                                        )
-                                    }
-                                }
-                                GestureEvent.Cancel -> runOnStubThread { indicatorView?.dismiss() }
-                                GestureEvent.None, is GestureEvent.Commit -> Unit
-                            }
-                        }
-
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (!gestureEngine.isTrackingOrActive()) {
+                            requestRedirect(savedDownEvent)
                             handlingCurrentStream = false
                             recycleSavedDown()
-                            XposedHelpers.setIntField(param.thisObject, "mSwipeStatus", SWIPE_STATUS_NONE)
-                            XposedHelpers.setIntField(param.thisObject, "mDragDirection", -1)
-                            param.result = null
-
-                            val result = gestureEngine.onMotionEvent(
-                                actionMasked = action,
-                                pointerCount = event.pointerCount,
-                                x = event.rawX,
-                                y = event.rawY,
-                                screenWidthPx = screenW,
-                                screenHeightPx = screenH,
-                                density = density,
-                                isLandscape = isLandscape,
-                                config = config,
-                                downTimeMs = event.downTime,
-                                eventTimeMs = event.eventTime,
-                            )
+                            Reflect.setIntField(processor, "mSwipeStatus", SWIPE_STATUS_NONE)
+                            Reflect.setIntField(processor, "mDragDirection", -1)
                             runOnStubThread { indicatorView?.dismiss() }
-                            if (result is GestureEvent.Commit) {
-                                executeAction(stubView, result.action)
+                            return@safeRun
+                        }
+                        when (result) {
+                            is GestureEvent.PilferAndStart -> {
+                                runOnStubThread {
+                                    indicatorView?.updateGesture(
+                                        side = result.side,
+                                        downY = result.downY,
+                                        direction = result.direction,
+                                        action = result.action,
+                                        effectiveOffsetPx = result.effectiveOffsetPx,
+                                        armed = false,
+                                        showBadge = config.showActionBadge,
+                                        appPackage = result.appPackage,
+                                    )
+                                }
                             }
+                            is GestureEvent.Update -> {
+                                if (result.justArmed && config.hapticEnabled) {
+                                    triggerTick()
+                                }
+                                runOnStubThread {
+                                    indicatorView?.updateGesture(
+                                        side = result.side,
+                                        downY = result.downY,
+                                        direction = result.direction,
+                                        action = result.action,
+                                        effectiveOffsetPx = result.effectiveOffsetPx,
+                                        armed = result.armed,
+                                        showBadge = config.showActionBadge,
+                                        appPackage = result.appPackage,
+                                    )
+                                }
+                            }
+                            GestureEvent.Cancel -> runOnStubThread { indicatorView?.dismiss() }
+                            GestureEvent.None, is GestureEvent.Commit -> Unit
+                        }
+                    }
+
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        handlingCurrentStream = false
+                        recycleSavedDown()
+                        Reflect.setIntField(processor, "mSwipeStatus", SWIPE_STATUS_NONE)
+                        Reflect.setIntField(processor, "mDragDirection", -1)
+
+                        val result = gestureEngine.onMotionEvent(
+                            actionMasked = action,
+                            pointerCount = event.pointerCount,
+                            x = event.rawX,
+                            y = event.rawY,
+                            screenWidthPx = screenW,
+                            screenHeightPx = screenH,
+                            density = density,
+                            isLandscape = isLandscape,
+                            config = config,
+                            downTimeMs = event.downTime,
+                            eventTimeMs = event.eventTime,
+                        )
+                        runOnStubThread { indicatorView?.dismiss() }
+                        if (result is GestureEvent.Commit) {
+                            executeAction(stubView, result.action, result.appPackage)
                         }
                     }
                 }
             }
-        })
+            if (skipOriginal) null else chain.proceed()
+        }
+    }
+
+    fun onHotReloading(out: MutableMap<String, Any>) {
+        appContextRef?.let { ctx ->
+            out["launcher.appContext"] = ctx
+            navObserver?.let { obs -> runCatching { ctx.contentResolver?.unregisterContentObserver(obs) } }
+        }
+        navObserver = null
+        leftStubRef?.get()?.let { out["launcher.leftStub"] = it }
+        rightStubRef?.get()?.let { out["launcher.rightStub"] = it }
+        stubLooper?.let { out["launcher.stubLooper"] = it }
+
+        val wm = windowManager
+        val ind = indicatorView
+        val prv = handlePreviewView
+        indicatorView = null
+        handlePreviewView = null
+        handlingCurrentStream = false
+        recycleSavedDown()
+        bootstrapped.set(false)
+
+        if (wm != null && (ind != null || prv != null)) {
+            val looper = stubLooper
+            val handler = stubHandler
+            if (looper != null && handler != null && Looper.myLooper() != looper) {
+                val latch = CountDownLatch(1)
+                handler.post {
+                    runCatching {
+                        ind?.detach(wm)
+                        prv?.detach(wm)
+                    }
+                    latch.countDown()
+                }
+                runCatching { latch.await(250L, TimeUnit.MILLISECONDS) }
+            } else {
+                ind?.detach(wm)
+                prv?.detach(wm)
+            }
+        }
+    }
+
+    fun onHotReloaded(registry: HookRegistry, cl: ClassLoader, state: Map<*, *>?) {
+        init(registry, cl)
+        val appCtx = state?.get("launcher.appContext") as? Context ?: return
+        val savedLooper = state["launcher.stubLooper"] as? Looper ?: Looper.getMainLooper()
+        (state["launcher.leftStub"] as? View)?.let { leftStubRef = WeakReference(it) }
+        (state["launcher.rightStub"] as? View)?.let { rightStubRef = WeakReference(it) }
+
+        bootstrapped.set(false)
+        bootstrapWithContextAndLooper(appCtx, savedLooper)
+        runOnStubThread {
+            refreshAllStubs(ConfigBridge.currentConfig)
+        }
+    }
+
+    private fun trackStubView(view: View) {
+        when (resolveSide(view)) {
+            EdgeSide.LEFT -> leftStubRef = WeakReference(view)
+            EdgeSide.RIGHT -> rightStubRef = WeakReference(view)
+            null -> Unit
+        }
     }
 
     private fun bootstrapOnce(view: View) {
-        if (!bootstrapped.compareAndSet(false, true)) return
         val looper = view.handler?.looper ?: Looper.myLooper() ?: Looper.getMainLooper()
+        val appCtx = view.context.applicationContext ?: view.context
+        bootstrapWithContextAndLooper(appCtx, looper)
+    }
+
+    private fun bootstrapWithContextAndLooper(appCtx: Context, looper: Looper) {
+        if (!bootstrapped.compareAndSet(false, true)) return
         val handler = Handler(looper)
+        appContextRef = appCtx
         stubLooper = looper
         stubHandler = handler
 
-        val appCtx = view.context.applicationContext ?: view.context
-        ConfigBridge.ensureBroadcastReceiver(appCtx)
-        ConfigBridge.reloadFromPrefs()
-
+        ConfigBridge.reloadFromRemotePrefs()
         vibrator = appCtx.getSystemService(Vibrator::class.java)
-        val wm = appCtx.getSystemService(WindowManager::class.java)
-        windowManager = wm
+        windowManager = appCtx.getSystemService(WindowManager::class.java)
 
         runOnStubThread {
             EdgeLog.safeRun("LauncherGestureStub.attachOverlays") {
@@ -333,7 +392,30 @@ internal object LauncherGestureStubHook {
                 refreshAllStubs(newConfig)
             }
         }
+        registerGestureNavObserver(appCtx, handler)
         EdgeLog.d("Launcher native GestureStub host active")
+    }
+
+    private fun registerGestureNavObserver(appCtx: Context, handler: Handler) {
+        EdgeLog.safeRun("LauncherGestureStub.navObserver") {
+            val cr = appCtx.contentResolver ?: return
+            val observer = object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) {
+                    val enabled = SystemGestureGuard.isSystemGestureNavEnabled(appCtx)
+                    if (!enabled) {
+                        handlePreviewView?.visibility = View.GONE
+                    } else {
+                        handlePreviewView?.applyConfig(ConfigBridge.currentConfig)
+                    }
+                }
+            }
+            cr.registerContentObserver(
+                Settings.Global.getUriFor(SystemGestureGuard.KEY_FORCE_FSG_NAV_BAR),
+                false,
+                observer,
+            )
+            navObserver = observer
+        }
     }
 
     private fun runOnStubThread(block: () -> Unit) {
@@ -354,7 +436,7 @@ internal object LauncherGestureStubHook {
     private fun refreshStubLayoutAndRegion(stubView: View, config: EdgeConfig) {
         if (!stubView.isAttachedToWindow) return
         val renderFullScreen = runCatching {
-            XposedHelpers.getBooleanField(stubView, "mRenderFullScreen")
+            Reflect.getBooleanField(stubView, "mRenderFullScreen")
         }.getOrDefault(false)
         if (renderFullScreen) return
 
@@ -372,18 +454,18 @@ internal object LauncherGestureStubHook {
         )
 
         val lp = runCatching {
-            XposedHelpers.getObjectField(stubView, "mGestureStubParams") as? WindowManager.LayoutParams
+            Reflect.getObjectField(stubView, "mGestureStubParams") as? WindowManager.LayoutParams
         }.getOrNull()
         if (lp != null && lp.width != desiredWidth) {
             lp.width = desiredWidth
             val wm = runCatching {
-                XposedHelpers.getObjectField(stubView, "mWindowManager") as? WindowManager
+                Reflect.getObjectField(stubView, "mWindowManager") as? WindowManager
             }.getOrNull() ?: windowManager
             runCatching { wm?.updateViewLayout(stubView, lp) }
         }
 
         stubView.requestLayout()
-        runCatching { XposedHelpers.callMethod(stubView, "tryRequestTransparentRegionForParent") }
+        runCatching { Reflect.callMethod(stubView, "tryRequestTransparentRegionForParent") }
     }
 
     private fun shouldHandleInHyperEdge(
@@ -417,11 +499,11 @@ internal object LauncherGestureStubHook {
         return rawY in top..bottom
     }
 
-    private fun executeAction(stubView: View, action: EdgeAction) {
+    private fun executeAction(stubView: View, action: EdgeAction, appPackage: String?) {
         if (action == EdgeAction.NONE) return
         if (action == EdgeAction.BACK) {
             val handledNatively = runCatching {
-                XposedHelpers.callMethod(stubView, "injectBackKeyEvent", false)
+                Reflect.callMethod(stubView, "injectBackKeyEvent", false)
             }.isSuccess
             if (handledNatively) return
         }
@@ -430,6 +512,9 @@ internal object LauncherGestureStubHook {
             setPackage(PKG_SYSTEMUI)
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
             putExtra(EdgePrefs.EXTRA_ACTION_ID, action.id)
+            if (!appPackage.isNullOrBlank()) {
+                putExtra(EdgePrefs.EXTRA_APP_PACKAGE, appPackage)
+            }
         }
         appCtx.sendBroadcast(intent)
     }
@@ -438,8 +523,8 @@ internal object LauncherGestureStubHook {
         if (downEvent == null) return
         val helperCls = redirectionHelperClass ?: return
         runCatching {
-            val instance = helperCls.getField("INSTANCE").get(null)
-            XposedHelpers.callMethod(instance, "requestRedirect", downEvent)
+            val instance = Reflect.getStaticObjectField(helperCls, "INSTANCE") ?: return
+            Reflect.callMethod(instance, "requestRedirect", downEvent)
         }
     }
 
@@ -464,9 +549,9 @@ internal object LauncherGestureStubHook {
     }
 
     private fun resolveSide(stubView: View): EdgeSide? {
-        val pos = runCatching { XposedHelpers.getIntField(stubView, "mGestureStubPos") }.getOrNull() ?: return null
+        val pos = runCatching { Reflect.getIntField(stubView, "mGestureStubPos") }.getOrNull() ?: return null
         val suffix = runCatching {
-            XposedHelpers.callMethod(stubView, "getPosStringSuffix", pos) as? String
+            Reflect.callMethod(stubView, "getPosStringSuffix", pos) as? String
         }.getOrNull()
         return when {
             suffix?.contains("Left", ignoreCase = true) == true -> EdgeSide.LEFT
@@ -478,7 +563,7 @@ internal object LauncherGestureStubHook {
     }
 
     private fun readIntFieldOrDefault(target: Any, fieldName: String, fallback: Int): Int {
-        val v = runCatching { XposedHelpers.getIntField(target, fieldName) }.getOrDefault(0)
+        val v = runCatching { Reflect.getIntField(target, fieldName) }.getOrDefault(0)
         return if (v > 0) v else fallback
     }
 }

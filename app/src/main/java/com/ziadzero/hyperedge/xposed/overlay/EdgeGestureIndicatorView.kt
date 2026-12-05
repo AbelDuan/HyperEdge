@@ -21,7 +21,9 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
 import com.ziadzero.hyperedge.xposed.EdgeLog
-import de.robv.android.xposed.XposedHelpers
+import com.ziadzero.hyperedge.xposed.Reflect
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -86,6 +88,8 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
     private var anchorY = 0f
     private var direction = GestureDirection.STRAIGHT
     private var action = EdgeAction.BACK
+    private var appPackage: String? = null
+    private val appLabelCache = ConcurrentHashMap<String, String>()
     private var backgroundScale = 0f
     private var curArrowAlpha = 0
     private var armed = false
@@ -155,6 +159,14 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         }
     }
 
+    fun detach(wm: WindowManager) {
+        if (!attached) return
+        finishAnimator?.cancel()
+        arrowAnimator?.cancel()
+        runCatching { wm.removeViewImmediate(this) }
+        attached = false
+    }
+
     private fun buildOverlayParams(windowType: Int): WindowManager.LayoutParams =
         WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -171,8 +183,8 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             title = "HyperEdgeIndicator"
             runCatching {
-                val current: Int = XposedHelpers.getIntField(this, "privateFlags")
-                XposedHelpers.setIntField(this, "privateFlags", current or 0x20000000)
+                val current = Reflect.getIntField(this, "privateFlags")
+                Reflect.setIntField(this, "privateFlags", current or 0x20000000)
             }
         }
 
@@ -184,6 +196,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         effectiveOffsetPx: Float,
         armed: Boolean,
         showBadge: Boolean,
+        appPackage: String? = null,
     ) {
         finishAnimator?.cancel()
         val firstShow = visibility != VISIBLE || this.side != side
@@ -194,6 +207,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         this.anchorY = downY - 20f
         this.direction = direction
         this.action = action
+        this.appPackage = appPackage
         this.backgroundScale = computeHyperScale(effectiveOffsetPx)
         this.armed = armed
         this.showBadge = showBadge
@@ -413,7 +427,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         isLeft: Boolean,
         presenceAlpha: Float,
     ) {
-        val label = shortLabel(action)
+        val label = shortLabel(action, appPackage)
         val textW = badgeTextPaint.measureText(label)
         val padH = 12f * density
         val badgeW = textW + padH * 2f
@@ -439,7 +453,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         canvas.drawText(label, badgeRect.centerX(), textY, badgeTextPaint)
     }
 
-    private fun shortLabel(action: EdgeAction): String = when (action) {
+    private fun shortLabel(action: EdgeAction, pkg: String?): String = when (action) {
         EdgeAction.NONE -> ""
         EdgeAction.BACK -> "Back"
         EdgeAction.HOME -> "Home"
@@ -452,5 +466,24 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         EdgeAction.SPLIT_SCREEN -> "Split Screen"
         EdgeAction.SCREEN_OFF -> "Screen Off"
         EdgeAction.SCREENSHOT -> "Screenshot"
+        EdgeAction.LAUNCH_APP -> resolveAppLabel(pkg)
+        EdgeAction.FLASHLIGHT -> "Flashlight"
+        EdgeAction.PLAY_PAUSE -> "Play / Pause"
+        EdgeAction.NEXT_TRACK -> "Next Track"
+        EdgeAction.PREV_TRACK -> "Prev Track"
+        EdgeAction.VOLUME_PANEL -> "Volume"
+        EdgeAction.RINGER_MODE -> "Sound Mode"
+        EdgeAction.AUTO_ROTATE -> "Auto-Rotate"
+    }
+
+    private fun resolveAppLabel(pkg: String?): String {
+        if (pkg.isNullOrBlank()) return "Open App"
+        return appLabelCache.getOrPut(pkg) {
+            runCatching {
+                val pm = context.packageManager
+                val info = pm.getApplicationInfo(pkg, 0)
+                pm.getApplicationLabel(info).toString().takeIf { it.isNotBlank() }
+            }.getOrNull() ?: pkg.substringAfterLast('.')
+        }
     }
 }

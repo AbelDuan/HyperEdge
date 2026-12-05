@@ -10,10 +10,7 @@ import com.ziadzero.hyperedge.core.config.EdgePrefs
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.xposed.ConfigBridge
 import com.ziadzero.hyperedge.xposed.EdgeLog
-import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
-import de.robv.android.xposed.XposedHelpers
-import de.robv.android.xposed.callbacks.XC_LoadPackage
+import com.ziadzero.hyperedge.xposed.HookRegistry
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -25,61 +22,63 @@ internal object SystemUiHook {
     private val bootstrapped = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    fun init(lpparam: XC_LoadPackage.LoadPackageParam) {
-        val cl = lpparam.classLoader
-        HyperActionExecutor.installControllerHooks(cl)
+    @Volatile private var appContextRef: Context? = null
+    @Volatile private var actionReceiver: BroadcastReceiver? = null
 
-        val sysUiAppClass = XposedHelpers.findClassIfExists(
-            "com.android.systemui.SystemUIApplication",
-            cl
-        )
-        if (sysUiAppClass != null) {
-            XposedBridge.hookAllMethods(sysUiAppClass, "onCreate", object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val app = param.thisObject as? Context ?: return
-                    bootstrapOnce(app)
-                }
-            })
-        }
+    fun init(registry: HookRegistry, cl: ClassLoader, appContext: Context) {
+        HyperActionExecutor.installControllerHooks(registry, cl)
+        bootstrapOnce(appContext)
+    }
 
-        val shadeClass = XposedHelpers.findClassIfExists(
-            "com.android.systemui.shade.ShadeControllerImpl",
-            cl
-        )
-        if (shadeClass != null) {
-            XposedBridge.hookAllConstructors(shadeClass, object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val ctx = runCatching {
-                        XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context
-                    }.getOrNull() ?: return
-                    bootstrapOnce(ctx)
-                }
-            })
+    fun onHotReloading(out: MutableMap<String, Any>) {
+        HyperActionExecutor.saveState(out)
+        val ctx = appContextRef
+        if (ctx != null) {
+            out["sysui.appContext"] = ctx
+            HyperActionExecutor.unregisterTorchTracker(ctx)
+            actionReceiver?.let { r -> runCatching { ctx.unregisterReceiver(r) } }
         }
+        actionReceiver = null
+        bootstrapped.set(false)
+    }
+
+    fun onHotReloaded(registry: HookRegistry, cl: ClassLoader, state: Map<*, *>?) {
+        if (state != null) {
+            HyperActionExecutor.restoreState(state)
+        }
+        HyperActionExecutor.installControllerHooks(registry, cl)
+        val ctx = state?.get("sysui.appContext") as? Context ?: return
+        bootstrapped.set(false)
+        bootstrapOnce(ctx)
     }
 
     private fun bootstrapOnce(context: Context) {
         if (!bootstrapped.compareAndSet(false, true)) return
         val appContext = context.applicationContext ?: context
+        appContextRef = appContext
         val runBootstrap = Runnable {
             EdgeLog.safeRun("SystemUiHook.bootstrap") {
-                ConfigBridge.ensureBroadcastReceiver(appContext)
-                ConfigBridge.reloadFromPrefs()
+                ConfigBridge.reloadFromRemotePrefs()
+                HyperActionExecutor.initTorchTracker(appContext)
 
-                val filter = IntentFilter(EdgePrefs.ACTION_EXECUTE_ACTION)
-                val receiver = object : BroadcastReceiver() {
-                    override fun onReceive(ctx: Context?, intent: Intent?) {
-                        if (!ConfigBridge.currentConfig.masterEnabled) return
-                        val action = EdgeAction.fromId(intent?.getStringExtra(EdgePrefs.EXTRA_ACTION_ID))
-                        if (action == EdgeAction.NONE) return
-                        if (Looper.myLooper() == Looper.getMainLooper()) {
-                            HyperActionExecutor.execute(appContext, action)
-                        } else {
-                            mainHandler.post { HyperActionExecutor.execute(appContext, action) }
+                if (actionReceiver == null) {
+                    val filter = IntentFilter(EdgePrefs.ACTION_EXECUTE_ACTION)
+                    val receiver = object : BroadcastReceiver() {
+                        override fun onReceive(ctx: Context?, intent: Intent?) {
+                            if (!ConfigBridge.currentConfig.masterEnabled) return
+                            val action = EdgeAction.fromId(intent?.getStringExtra(EdgePrefs.EXTRA_ACTION_ID))
+                            if (action == EdgeAction.NONE) return
+                            val appPkg = intent?.getStringExtra(EdgePrefs.EXTRA_APP_PACKAGE)
+                            if (Looper.myLooper() == Looper.getMainLooper()) {
+                                HyperActionExecutor.execute(appContext, action, appPkg)
+                            } else {
+                                mainHandler.post { HyperActionExecutor.execute(appContext, action, appPkg) }
+                            }
                         }
                     }
+                    appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+                    actionReceiver = receiver
                 }
-                appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
                 EdgeLog.d("SystemUI action receiver active")
             }
         }

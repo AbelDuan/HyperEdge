@@ -8,6 +8,8 @@
     <string name="status_pill_active">Active</string>
     <string name="status_pill_inactive">Inactive</string>
     <string name="status_inactive_desc">Enable HyperEdge for SystemUI and Launcher in LSPosed, then restart them.</string>
+    <string name="gestures_disabled_title">System gestures are off</string>
+    <string name="gestures_disabled_desc">Turn on full-screen gestures in system settings so HyperEdge hooks can load cleanly.</string>
 
     <string name="master_enable">Edge gestures</string>
     <string name="master_state_both">Both edges</string>
@@ -52,7 +54,8 @@
 
     <string name="cat_navigation">Navigation</string>
     <string name="cat_system">System</string>
-    <string name="cat_screen">Screen</string>
+    <string name="cat_media">Media &amp; Sound</string>
+    <string name="cat_tools">Tools &amp; Apps</string>
 
     <string name="restart_ui_cd">Restart SystemUI &amp; Launcher</string>
     <string name="restart_ui_title">Restart SystemUI &amp; Launcher?</string>
@@ -83,4 +86,16 @@
     <string name="action_split_screen">Split screen</string>
     <string name="action_screen_off">Lock screen</string>
     <string name="action_screenshot">Screenshot</string>
+    <string name="action_launch_app">Open app</string>
+    <string name="action_flashlight">Flashlight</string>
+    <string name="action_play_pause">Play / Pause</string>
+    <string name="action_next_track">Next track</string>
+    <string name="action_prev_track">Previous track</string>
+    <string name="action_volume_panel">Volume panel</string>
+    <string name="action_ringer_mode">Sound mode</string>
+    <string name="action_auto_rotate">Auto-rotate</string>
+
+    <string name="pick_app_title">Choose app</string>
+    <string name="pick_app_search">Search apps</string>
+    <string name="pick_app_empty">No matching apps</string>
 </resources>

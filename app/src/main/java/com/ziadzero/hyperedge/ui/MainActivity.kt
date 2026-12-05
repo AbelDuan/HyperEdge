@@ -1,7 +1,6 @@
 package com.ziadzero.hyperedge.ui
 
 import android.content.Context
-import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.os.Bundle
@@ -18,31 +17,35 @@ import androidx.compose.runtime.setValue
 import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.EdgeConfig
 import com.ziadzero.hyperedge.core.config.EdgePrefs
+import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
 import com.ziadzero.hyperedge.ui.theme.HyperEdgeTheme
+import io.github.libxposed.service.XposedService
+import io.github.libxposed.service.XposedServiceHelper
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
 
     private var configState by mutableStateOf(EdgeConfig())
     private var isModuleActive by mutableStateOf(false)
+    private var frameworkInfo by mutableStateOf<String?>(null)
+    private var isSystemGestureNavEnabled by mutableStateOf(true)
 
-    @Suppress("DEPRECATION")
-    private fun obtainPrefs(): SharedPreferences {
-        return try {
-            val worldPrefs = getSharedPreferences(EdgePrefs.PREFS_NAME, Context.MODE_WORLD_READABLE)
-            isModuleActive = true
-            worldPrefs
-        } catch (_: SecurityException) {
-            isModuleActive = false
-            getSharedPreferences(EdgePrefs.PREFS_NAME, Context.MODE_PRIVATE)
-        }
-    }
+    @Volatile
+    private var xposedService: XposedService? = null
+
+    private fun obtainLocalPrefs(): SharedPreferences =
+        getSharedPreferences(EdgePrefs.PREFS_NAME, Context.MODE_PRIVATE)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val prefs = obtainPrefs()
-        configState = EdgeConfig.fromJson(prefs.getString(EdgePrefs.KEY_CONFIG_JSON, null))
+        val localPrefs = obtainLocalPrefs()
+        configState = EdgeConfig.fromJson(localPrefs.getString(EdgePrefs.KEY_CONFIG_JSON, null))
+        isSystemGestureNavEnabled = SystemGestureGuard.isSystemGestureNavEnabled(this)
+
+        registerXposedServiceListenerOnce()
 
         setContent {
             val darkTheme = isSystemInDarkTheme()
@@ -66,15 +69,17 @@ class MainActivity : ComponentActivity() {
                 EdgeSettingsScreen(
                     config = configState,
                     isModuleActive = isModuleActive,
+                    frameworkInfo = frameworkInfo,
+                    isSystemGestureNavEnabled = isSystemGestureNavEnabled,
                     onConfigChange = { updated ->
                         val sanitized = updated.sanitized()
                         configState = sanitized
-                        persistAndBroadcast(sanitized)
+                        persistConfig(sanitized)
                     },
                     onResetDefaults = {
                         val defaults = EdgeConfig()
                         configState = defaults
-                        persistAndBroadcast(defaults)
+                        persistConfig(defaults)
                     },
                     onRestartSystemUiAndLauncher = ::restartSystemUiAndLauncher,
                 )
@@ -82,14 +87,76 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun persistAndBroadcast(config: EdgeConfig) {
-        val json = config.toJson()
-        obtainPrefs().edit().putString(EdgePrefs.KEY_CONFIG_JSON, json).apply()
-        sendBroadcast(
-            Intent(EdgePrefs.ACTION_CONFIG_UPDATED).apply {
-                putExtra(EdgePrefs.EXTRA_CONFIG_JSON, json)
+    override fun onResume() {
+        super.onResume()
+        isSystemGestureNavEnabled = SystemGestureGuard.isSystemGestureNavEnabled(this)
+    }
+
+    private fun registerXposedServiceListenerOnce() {
+        activeActivityRef = WeakReference(this)
+        if (!serviceListenerRegistered.compareAndSet(false, true)) {
+            xposedService = cachedService
+            cachedService?.let(::applyBoundService)
+            return
+        }
+        XposedServiceHelper.registerListener(object : XposedServiceHelper.OnServiceListener {
+            override fun onServiceBind(service: XposedService) {
+                cachedService = service
+                activeActivityRef?.get()?.applyBoundService(service)
             }
-        )
+
+            override fun onServiceDied(service: XposedService) {
+                cachedService = null
+                activeActivityRef?.get()?.handleServiceDied()
+            }
+        })
+    }
+
+    private fun applyBoundService(service: XposedService) {
+        xposedService = service
+        val infoLabel = "${service.frameworkName} · API ${service.apiVersion}"
+        val remoteJson = runCatching {
+            service.getRemotePreferences(EdgePrefs.PREFS_NAME).getString(EdgePrefs.KEY_CONFIG_JSON, null)
+        }.getOrNull()
+
+        runOnUiThread {
+            isModuleActive = true
+            frameworkInfo = infoLabel
+            if (!remoteJson.isNullOrBlank()) {
+                val decoded = EdgeConfig.fromJson(remoteJson)
+                configState = decoded
+                obtainLocalPrefs().edit().putString(EdgePrefs.KEY_CONFIG_JSON, decoded.toJson()).apply()
+            } else {
+                val localJson = obtainLocalPrefs().getString(EdgePrefs.KEY_CONFIG_JSON, null)
+                if (!localJson.isNullOrBlank()) {
+                    runCatching {
+                        service.getRemotePreferences(EdgePrefs.PREFS_NAME)
+                            .edit()
+                            .putString(EdgePrefs.KEY_CONFIG_JSON, localJson)
+                            .apply()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleServiceDied() {
+        xposedService = null
+        runOnUiThread {
+            isModuleActive = false
+            frameworkInfo = null
+        }
+    }
+
+    private fun persistConfig(config: EdgeConfig) {
+        val json = config.toJson()
+        obtainLocalPrefs().edit().putString(EdgePrefs.KEY_CONFIG_JSON, json).apply()
+        runCatching {
+            xposedService?.getRemotePreferences(EdgePrefs.PREFS_NAME)
+                ?.edit()
+                ?.putString(EdgePrefs.KEY_CONFIG_JSON, json)
+                ?.apply()
+        }
     }
 
     private fun restartSystemUiAndLauncher() {
@@ -108,5 +175,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }.start()
+    }
+
+    companion object {
+        private val serviceListenerRegistered = AtomicBoolean(false)
+        @Volatile private var cachedService: XposedService? = null
+        @Volatile private var activeActivityRef: WeakReference<MainActivity>? = null
     }
 }

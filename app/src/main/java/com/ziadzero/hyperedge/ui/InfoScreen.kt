@@ -47,6 +47,7 @@ import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 @Composable
 fun InfoScreen(
     isModuleActive: Boolean,
+    frameworkInfo: String?,
     onBack: () -> Unit,
     onRequestReset: () -> Unit,
 ) {
@@ -192,7 +193,11 @@ fun InfoScreen(
             HyperDivider()
             InfoKeyValueRow(
                 label = stringResource(R.string.info_status),
-                value = stringResource(if (isModuleActive) R.string.status_active else R.string.status_inactive),
+                value = if (isModuleActive && !frameworkInfo.isNullOrBlank()) {
+                    frameworkInfo
+                } else {
+                    stringResource(if (isModuleActive) R.string.status_active else R.string.status_inactive)
+                },
                 valueColor = if (isModuleActive) hyper.success else hyper.warning,
             )
             HyperDivider()

@@ -1,35 +1,52 @@
 package com.ziadzero.hyperedge.xposed
 
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
+import android.content.SharedPreferences
 import com.ziadzero.hyperedge.core.config.EdgeConfig
 import com.ziadzero.hyperedge.core.config.EdgePrefs
-import de.robv.android.xposed.XSharedPreferences
+import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicBoolean
 
 internal object ConfigBridge {
     @Volatile
-    var currentConfig: EdgeConfig = loadInitialFromPrefs()
+    var currentConfig: EdgeConfig = EdgeConfig()
         private set
 
-    private val receiverRegistered = AtomicBoolean(false)
+    @Volatile
+    private var remotePrefs: SharedPreferences? = null
+
+    private var prefListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private val listeners = CopyOnWriteArrayList<(EdgeConfig) -> Unit>()
 
-    private fun loadInitialFromPrefs(): EdgeConfig = runCatching {
-        val prefs = XSharedPreferences(EdgePrefs.MODULE_PACKAGE, EdgePrefs.PREFS_NAME)
-        prefs.makeWorldReadable()
-        prefs.reload()
-        EdgeConfig.fromJson(prefs.getString(EdgePrefs.KEY_CONFIG_JSON, null))
-    }.getOrElse {
-        EdgeLog.e("Failed to read XSharedPreferences; using defaults", it)
-        EdgeConfig()
+    fun attach(iface: XposedInterface) {
+        val oldListener = prefListener
+        if (oldListener != null) {
+            runCatching { remotePrefs?.unregisterOnSharedPreferenceChangeListener(oldListener) }
+            prefListener = null
+        }
+
+        val prefs = runCatching { iface.getRemotePreferences(EdgePrefs.PREFS_NAME) }
+            .onFailure { EdgeLog.e("Failed to obtain RemotePreferences; using defaults", it) }
+            .getOrNull()
+        remotePrefs = prefs
+        if (prefs != null) {
+            currentConfig = readFromPrefs(prefs)
+            notifyListeners(currentConfig)
+
+            val changeListener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                if (key == null || key == EdgePrefs.KEY_CONFIG_JSON) {
+                    val updated = readFromPrefs(sp)
+                    currentConfig = updated
+                    notifyListeners(updated)
+                }
+            }
+            prefListener = changeListener
+            runCatching { prefs.registerOnSharedPreferenceChangeListener(changeListener) }
+        }
     }
 
-    fun reloadFromPrefs(): EdgeConfig {
-        val updated = loadInitialFromPrefs()
+    fun reloadFromRemotePrefs(): EdgeConfig {
+        val prefs = remotePrefs ?: return currentConfig
+        val updated = readFromPrefs(prefs)
         currentConfig = updated
         notifyListeners(updated)
         return updated
@@ -39,25 +56,25 @@ internal object ConfigBridge {
         listeners.add(listener)
     }
 
-    fun ensureBroadcastReceiver(context: Context) {
-        if (!receiverRegistered.compareAndSet(false, true)) return
-        EdgeLog.safeRun("ConfigBridge.registerReceiver") {
-            val appCtx = context.applicationContext ?: context
-            val filter = IntentFilter(EdgePrefs.ACTION_CONFIG_UPDATED)
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(ctx: Context?, intent: Intent?) {
-                    val json = intent?.getStringExtra(EdgePrefs.EXTRA_CONFIG_JSON)
-                    val newConfig = if (!json.isNullOrBlank()) {
-                        EdgeConfig.fromJson(json)
-                    } else {
-                        loadInitialFromPrefs()
-                    }
-                    currentConfig = newConfig
-                    notifyListeners(newConfig)
-                }
-            }
-            appCtx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+    fun clearListeners() {
+        listeners.clear()
+    }
+
+    fun detach() {
+        val oldListener = prefListener
+        if (oldListener != null) {
+            runCatching { remotePrefs?.unregisterOnSharedPreferenceChangeListener(oldListener) }
+            prefListener = null
         }
+        listeners.clear()
+        remotePrefs = null
+    }
+
+    private fun readFromPrefs(prefs: SharedPreferences): EdgeConfig = runCatching {
+        EdgeConfig.fromJson(prefs.getString(EdgePrefs.KEY_CONFIG_JSON, null))
+    }.getOrElse {
+        EdgeLog.e("Failed to parse RemotePreferences config; using defaults", it)
+        EdgeConfig()
     }
 
     private fun notifyListeners(config: EdgeConfig) {

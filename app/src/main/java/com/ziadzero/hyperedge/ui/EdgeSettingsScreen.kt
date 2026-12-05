@@ -61,9 +61,11 @@ import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.HandleConfig
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
 import com.ziadzero.hyperedge.ui.components.ActionPickerSheet
+import com.ziadzero.hyperedge.ui.components.AppPickerSheet
 import com.ziadzero.hyperedge.ui.components.HyperDivider
 import com.ziadzero.hyperedge.ui.components.HyperExpandableSection
 import com.ziadzero.hyperedge.ui.components.HyperIconBadge
@@ -80,6 +82,8 @@ import kotlin.math.roundToInt
 fun EdgeSettingsScreen(
     config: EdgeConfig,
     isModuleActive: Boolean,
+    frameworkInfo: String?,
+    isSystemGestureNavEnabled: Boolean,
     onConfigChange: (EdgeConfig) -> Unit,
     onResetDefaults: () -> Unit,
     onRestartSystemUiAndLauncher: () -> Unit,
@@ -100,6 +104,7 @@ fun EdgeSettingsScreen(
         if (infoVisible) {
             InfoScreen(
                 isModuleActive = isModuleActive,
+                frameworkInfo = frameworkInfo,
                 onBack = { showInfo = false },
                 onRequestReset = { showResetDialog = true },
             )
@@ -107,6 +112,7 @@ fun EdgeSettingsScreen(
             MainSettingsContent(
                 config = config,
                 isModuleActive = isModuleActive,
+                isSystemGestureNavEnabled = isSystemGestureNavEnabled,
                 onConfigChange = onConfigChange,
                 onRestartClick = { showRestartDialog = true },
                 onInfoClick = { showInfo = true },
@@ -203,12 +209,14 @@ fun EdgeSettingsScreen(
 private fun MainSettingsContent(
     config: EdgeConfig,
     isModuleActive: Boolean,
+    isSystemGestureNavEnabled: Boolean,
     onConfigChange: (EdgeConfig) -> Unit,
     onRestartClick: () -> Unit,
     onInfoClick: () -> Unit,
 ) {
     var selectedSide by remember { mutableStateOf(EdgeSide.RIGHT) }
     var pickingDirection by remember { mutableStateOf<GestureDirection?>(null) }
+    var pickingAppForDirection by remember { mutableStateOf<GestureDirection?>(null) }
     var isDraggingDimension by remember { mutableStateOf(false) }
     var dimensionsExpanded by remember { mutableStateOf(false) }
     var behaviorExpanded by remember { mutableStateOf(false) }
@@ -251,6 +259,14 @@ private fun MainSettingsContent(
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 InactiveModuleBanner()
+            }
+
+            AnimatedVisibility(
+                visible = !isSystemGestureNavEnabled,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                GesturesDisabledBanner()
             }
 
             MasterControlCard(
@@ -409,16 +425,28 @@ private fun MainSettingsContent(
             direction = dirToPick,
             currentAction = activeHandle.actionFor(dirToPick),
             onSelectAction = { chosen ->
-                updateActiveHandle { h ->
-                    when (dirToPick) {
-                        GestureDirection.STRAIGHT -> h.copy(straightAction = chosen)
-                        GestureDirection.DIAGONAL_UP -> h.copy(diagonalUpAction = chosen)
-                        GestureDirection.DIAGONAL_DOWN -> h.copy(diagonalDownAction = chosen)
-                    }
-                }
                 pickingDirection = null
+                if (chosen == EdgeAction.LAUNCH_APP) {
+                    pickingAppForDirection = dirToPick
+                } else {
+                    updateActiveHandle { h -> h.withDirectionAction(dirToPick, chosen, null) }
+                }
             },
             onDismiss = { pickingDirection = null },
+        )
+    }
+
+    val appDir = pickingAppForDirection
+    if (appDir != null) {
+        AppPickerSheet(
+            selectedPackage = activeHandle.appPackageFor(appDir),
+            onSelectApp = { chosenPkg ->
+                updateActiveHandle { h ->
+                    h.withDirectionAction(appDir, EdgeAction.LAUNCH_APP, chosenPkg)
+                }
+                pickingAppForDirection = null
+            },
+            onDismiss = { pickingAppForDirection = null },
         )
     }
 }
@@ -544,6 +572,41 @@ private fun InactiveModuleBanner() {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.status_inactive_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GesturesDisabledBanner() {
+    val hyper = LocalHyperColors.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = hyper.warningContainer,
+        border = BorderStroke(0.75.dp, hyper.warning.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HyperIconBadge(
+                icon = HyperIcons.Warning,
+                tint = hyper.warning,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(
+                    text = stringResource(R.string.gestures_disabled_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = hyper.warning,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.gestures_disabled_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                 )

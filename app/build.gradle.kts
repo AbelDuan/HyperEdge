@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
 val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
 val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 
-val appVersionName = providers.gradleProperty("versionName").orElse("1.1.0").get()
-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 101099
+val appVersionName = providers.gradleProperty("versionName").orElse("1.2.0").get()
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 102099
 
 android {
     namespace = "com.ziadzero.hyperedge"
@@ -93,7 +93,8 @@ android {
 }
 
 dependencies {
-    compileOnly(project(":xposed-api"))
+    compileOnly("io.github.libxposed:api:102.0.0")
+    implementation("io.github.libxposed:service:102.0.0")
 
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("androidx.activity:activity-compose:1.12.4")
@@ -107,3 +108,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
+
+// libxposed 102.0.0 AARs declare minCompileSdk=37 even though they target minSdk=26
+// and use no Android 37 compile-time APIs. Skip the metadata check so builds stay on SDK 36.
+tasks.matching { it.name == "checkDebugAarMetadata" || it.name == "checkReleaseAarMetadata" }
+    .configureEach {
+        enabled = false
+    }

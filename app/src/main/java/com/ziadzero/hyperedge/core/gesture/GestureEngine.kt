@@ -61,6 +61,7 @@ class GestureEngine {
             val action: EdgeAction,
             val progress: Float,
             val effectiveOffsetPx: Float,
+            val appPackage: String? = null,
         ) : GestureEvent
 
         data class Update(
@@ -72,12 +73,14 @@ class GestureEngine {
             val effectiveOffsetPx: Float,
             val armed: Boolean,
             val justArmed: Boolean,
+            val appPackage: String? = null,
         ) : GestureEvent
 
         data class Commit(
             val side: EdgeSide,
             val direction: GestureDirection,
             val action: EdgeAction,
+            val appPackage: String? = null,
         ) : GestureEvent
 
         data object Cancel : GestureEvent
@@ -213,7 +216,9 @@ class GestureEngine {
                 currentDirection = classifyDirection(angleDeg, dy, density, config.diagonalAngleDeg, previous = null)
                 val triggerPx = config.triggerDistanceDp * density
                 val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
-                val action = config.handleFor(activeSide).actionFor(currentDirection)
+                val handle = config.handleFor(activeSide)
+                val action = handle.actionFor(currentDirection)
+                val appPackage = handle.appPackageFor(currentDirection)
                 return GestureEvent.PilferAndStart(
                     side = activeSide,
                     downY = downY,
@@ -221,6 +226,7 @@ class GestureEngine {
                     action = action,
                     progress = progress,
                     effectiveOffsetPx = effOffset,
+                    appPackage = appPackage,
                 )
             }
             return GestureEvent.None
@@ -242,7 +248,9 @@ class GestureEngine {
         armed = effOffset > triggerPx
         val justArmed = !wasArmed && armed
         val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
-        val action = config.handleFor(activeSide).actionFor(currentDirection)
+        val handle = config.handleFor(activeSide)
+        val action = handle.actionFor(currentDirection)
+        val appPackage = handle.appPackageFor(currentDirection)
 
         return GestureEvent.Update(
             side = activeSide,
@@ -253,6 +261,7 @@ class GestureEngine {
             effectiveOffsetPx = effOffset,
             armed = armed,
             justArmed = justArmed,
+            appPackage = appPackage,
         )
     }
 
@@ -273,10 +282,12 @@ class GestureEngine {
         val shouldCommit = wasActive && (armed || fastFlick)
         val side = activeSide
         val dir = currentDirection
-        val action = config.handleFor(side).actionFor(dir)
+        val handle = config.handleFor(side)
+        val action = handle.actionFor(dir)
+        val appPackage = handle.appPackageFor(dir)
         reset()
         return when {
-            shouldCommit -> GestureEvent.Commit(side, dir, action)
+            shouldCommit -> GestureEvent.Commit(side, dir, action, appPackage)
             wasActive -> GestureEvent.Cancel
             else -> GestureEvent.None
         }

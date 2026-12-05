@@ -31,7 +31,15 @@ enum class EdgeAction(val id: String) {
     ONE_HANDED("one_handed"),
     SPLIT_SCREEN("split_screen"),
     SCREEN_OFF("screen_off"),
-    SCREENSHOT("screenshot");
+    SCREENSHOT("screenshot"),
+    LAUNCH_APP("launch_app"),
+    FLASHLIGHT("flashlight"),
+    PLAY_PAUSE("play_pause"),
+    NEXT_TRACK("next_track"),
+    PREV_TRACK("prev_track"),
+    VOLUME_PANEL("volume_panel"),
+    RINGER_MODE("ringer_mode"),
+    AUTO_ROTATE("auto_rotate");
 
     companion object {
         fun fromId(id: String?): EdgeAction =

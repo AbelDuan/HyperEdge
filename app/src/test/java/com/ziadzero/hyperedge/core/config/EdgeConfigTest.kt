@@ -1,7 +1,9 @@
 package com.ziadzero.hyperedge.core.config
 
 import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.GestureDirection
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,7 +26,8 @@ class EdgeConfigTest {
                 alpha = 0.4f,
                 straightAction = EdgeAction.HOME,
                 diagonalUpAction = EdgeAction.FLOATING_WINDOW,
-                diagonalDownAction = EdgeAction.SCREENSHOT,
+                diagonalDownAction = EdgeAction.LAUNCH_APP,
+                diagonalDownAppPackage = "com.whatsapp",
             ),
             rightHandle = HandleConfig(
                 enabled = true,
@@ -33,13 +36,47 @@ class EdgeConfigTest {
                 positionPercent = 58f,
                 alpha = 0.25f,
                 straightAction = EdgeAction.BACK,
-                diagonalUpAction = EdgeAction.ONE_HANDED,
-                diagonalDownAction = EdgeAction.SCREEN_OFF,
+                diagonalUpAction = EdgeAction.PLAY_PAUSE,
+                diagonalDownAction = EdgeAction.FLASHLIGHT,
             ),
         )
 
         val decoded = EdgeConfig.fromJson(original.toJson())
         assertEquals(original, decoded)
+    }
+
+    @Test
+    fun legacyJsonWithoutAppPackages_andSwitchingAwayFromLaunchApp() {
+        val legacyJson = """
+            {
+              "masterEnabled": true,
+              "leftHandle": {
+                "enabled": true,
+                "straightAction": "back",
+                "diagonalUpAction": "previous_app",
+                "diagonalDownAction": "notifications"
+              }
+            }
+        """.trimIndent()
+        val decoded = EdgeConfig.fromJson(legacyJson)
+        assertNull(decoded.leftHandle.straightAppPackage)
+        assertNull(decoded.leftHandle.diagonalUpAppPackage)
+        assertNull(decoded.leftHandle.diagonalDownAppPackage)
+
+        val withApp = decoded.leftHandle.withDirectionAction(
+            GestureDirection.DIAGONAL_UP,
+            EdgeAction.LAUNCH_APP,
+            "com.android.settings",
+        )
+        assertEquals("com.android.settings", withApp.appPackageFor(GestureDirection.DIAGONAL_UP))
+
+        val switchedAway = withApp.withDirectionAction(
+            GestureDirection.DIAGONAL_UP,
+            EdgeAction.FLASHLIGHT,
+            "com.android.settings",
+        )
+        assertNull(switchedAway.diagonalUpAppPackage)
+        assertNull(switchedAway.appPackageFor(GestureDirection.DIAGONAL_UP))
     }
 
     @Test

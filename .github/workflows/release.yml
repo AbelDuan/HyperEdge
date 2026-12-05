@@ -148,7 +148,7 @@ jobs:
             fi
             echo "### Requirements"
             echo "- Android 13+ (HyperOS 1 / 2 / 3)"
-            echo '- LSPosed Framework (`com.android.systemui`, Launcher)'
+            echo '- libxposed API 102 Framework (Vector / modern LSPosed) on `com.android.systemui` and Launcher'
           } > dist/RELEASE_NOTES.md
 
       - name: Clean Up Keystore File

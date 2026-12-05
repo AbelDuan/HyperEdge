@@ -1,17 +1,40 @@
 package com.ziadzero.hyperedge.xposed
 
-import de.robv.android.xposed.XposedBridge
+import android.util.Log
+import io.github.libxposed.api.XposedInterface
 
 internal object EdgeLog {
-    private const val PREFIX = "[HyperEdge]"
+    private const val TAG = "HyperEdge"
+
+    @Volatile
+    private var xposed: XposedInterface? = null
+
+    fun attach(iface: XposedInterface) {
+        xposed = iface
+    }
 
     fun d(msg: String) {
-        XposedBridge.log("$PREFIX $msg")
+        val xp = xposed
+        if (xp != null) {
+            runCatching { xp.log(Log.DEBUG, TAG, msg) }
+                .onFailure { Log.d(TAG, msg) }
+        } else {
+            Log.d(TAG, msg)
+        }
     }
 
     fun e(msg: String, t: Throwable? = null) {
-        XposedBridge.log("$PREFIX ERROR: $msg")
-        if (t != null) XposedBridge.log(t)
+        val xp = xposed
+        if (xp != null) {
+            val result = if (t != null) {
+                runCatching { xp.log(Log.ERROR, TAG, msg, t) }
+            } else {
+                runCatching { xp.log(Log.ERROR, TAG, msg) }
+            }
+            result.onFailure { Log.e(TAG, msg, t) }
+        } else {
+            Log.e(TAG, msg, t)
+        }
     }
 
     inline fun safeRun(tag: String, block: () -> Unit) {

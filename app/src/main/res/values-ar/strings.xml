@@ -8,6 +8,8 @@
     <string name="status_pill_active">شغال</string>
     <string name="status_pill_inactive">غير مفعّل</string>
     <string name="status_inactive_desc">فعّل HyperEdge من LSPosed على SystemUI واللانشر، وبعدها اعملهم إعادة تشغيل.</string>
+    <string name="gestures_disabled_title">إيماءات النظام متوقفة</string>
+    <string name="gestures_disabled_desc">شغّل إيماءات ملء الشاشة من إعدادات النظام عشان HyperEdge يشتغل بأمان.</string>
 
     <string name="master_enable">إيماءات الحواف</string>
     <string name="master_state_both">الجنبين</string>
@@ -52,7 +54,8 @@
 
     <string name="cat_navigation">التنقل</string>
     <string name="cat_system">النظام</string>
-    <string name="cat_screen">الشاشة</string>
+    <string name="cat_media">الميديا والصوت</string>
+    <string name="cat_tools">أدوات وتطبيقات</string>
 
     <string name="restart_ui_cd">إعادة تشغيل الواجهة واللانشر</string>
     <string name="restart_ui_title">إعادة تشغيل الواجهة واللانشر؟</string>
@@ -83,4 +86,16 @@
     <string name="action_split_screen">تقسيم الشاشة</string>
     <string name="action_screen_off">قفل الشاشة</string>
     <string name="action_screenshot">لقطة شاشة</string>
+    <string name="action_launch_app">فتح تطبيق</string>
+    <string name="action_flashlight">الكشاف</string>
+    <string name="action_play_pause">تشغيل / إيقاف</string>
+    <string name="action_next_track">المقطع التالي</string>
+    <string name="action_prev_track">المقطع السابق</string>
+    <string name="action_volume_panel">لوحة الصوت</string>
+    <string name="action_ringer_mode">وضع الصوت</string>
+    <string name="action_auto_rotate">تدوير الشاشة</string>
+
+    <string name="pick_app_title">اختر تطبيق</string>
+    <string name="pick_app_search">ابحث عن تطبيق</string>
+    <string name="pick_app_empty">مفيش تطبيق مطابق</string>
 </resources>
