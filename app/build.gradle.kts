@@ -15,6 +15,14 @@ val signingPropsFile = run {
     }
 }
 
+val ciKeystorePath = System.getenv("RELEASE_KEYSTORE_PATH")
+val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
+
+val appVersionName = providers.gradleProperty("versionName").orElse("1.0.0").get()
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.ziadzero.hyperedge"
     compileSdk = 36
@@ -23,8 +31,8 @@ android {
         applicationId = "com.ziadzero.hyperedge"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         buildConfigField("String", "REPO_URL", "\"https://github.com/Ziadzero0/HyperEdge\"")
         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
@@ -35,7 +43,14 @@ android {
     }
 
     signingConfigs {
-        if (signingPropsFile.isFile) {
+        if (!ciKeystorePath.isNullOrBlank() && !ciKeystorePass.isNullOrBlank() && !ciKeyAlias.isNullOrBlank() && !ciKeyPass.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(ciKeystorePath)
+                storePassword = ciKeystorePass
+                keyAlias = ciKeyAlias
+                keyPassword = ciKeyPass
+            }
+        } else if (signingPropsFile.isFile) {
             create("release") {
                 val props = Properties().apply {
                     signingPropsFile.inputStream().use(::load)

@@ -1,34 +1,59 @@
-# HyperEdge
+<p align="center">
+  <img src="docs/assets/banner.png" alt="HyperEdge" width="100%">
+</p>
 
-LSPosed module that adds 3-direction edge swipe gestures (straight, up, down) to HyperOS while keeping HyperOS's native edge look, cancel behavior, and Sidebar priority intact.
+<p align="center">
+  3-direction edge swipe gestures for HyperOS with native bezel visuals, Sidebar priority, and zero <code>system_server</code> hooks.
+</p>
 
-## Features
-- **3 directions per edge:** independent Left and Right handles with Straight, Swipe Up, and Swipe Down actions.
-- **Native HyperOS look & feel:** uses HyperOS's own edge wave & arrow visuals with real-time angle rotation and native pull-back cancel.
-- **HyperOS actions:** Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, Screenshot.
-- **Built-in compatibility fixes:**
-  - Keeps HyperOS's overlay shield active so swipes never leak touches or hide the keyboard prematurely.
-  - Yields automatically to HyperOS's Sidebar (`sidebar_bounds`) region.
-  - Eliminates the Recents touch-input delay after opening Recents via commands.
-  - No `system_server` hooks.
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-13%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 13+">
+  <img src="https://img.shields.io/badge/HyperOS-LSPosed-0D84FF?style=flat-square" alt="HyperOS LSPosed">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4285F4?style=flat-square" alt="MIT License"></a>
+  <a href="https://github.com/Ziadzero0/HyperEdge/releases"><img src="https://img.shields.io/badge/Release-Stable-16A34A?style=flat-square" alt="Stable"></a>
+</p>
+
+---
+
+## What It Does
+
+- **3 Directions per Edge:** Configure independent **Left** and **Right** handles with **Straight**, **Swipe Up**, and **Swipe Down** actions.
+- **Native HyperOS Visuals & Feel:** Uses HyperOS's own edge wave and arrow graphics with smooth directional rotation and pull-back cancellation.
+- **12 Quick Actions:** Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
+- **Built-In Compatibility Fixes:** Yields automatically to HyperOS's Sidebar area, prevents keyboard hiding on swipe start, and eliminates the Recents touch delay.
+- **Live Settings & Preview:** Interactive edge & angle preview, HyperOS-style sliders with one-tap default reset, and quick SystemUI/Launcher restart from the top bar.
+
+---
+
+## Download
+
+[![Download Latest APK](https://img.shields.io/github/v/release/Ziadzero0/HyperEdge?style=flat-square&label=Download&color=16A34A)](https://github.com/Ziadzero0/HyperEdge/releases/latest)
+
+Get the latest APK from [Releases](https://github.com/Ziadzero0/HyperEdge/releases/latest).
 
 ## Requirements
-- HyperOS (tested on HyperOS 3 / Android 16)
-- LSPosed Framework
-- Scopes in LSPosed Manager:
+
+- Android **13+** running **HyperOS** (tested on HyperOS 3 / Android 16)
+- [**LSPosed**](https://github.com/JingMatrix/LSPosed) activated on:
   - `com.android.systemui`
   - `com.miui.home` and/or `com.mi.android.globallauncher`
 
-## Build
-```bash
-# Unit tests
-gradle :app:testDebugUnitTest
+---
 
-# Release APK (R8 shrunk, ~1.9 MB)
-gradle :app:assembleRelease
+<details>
+<summary>Technical Notes &amp; Building</summary>
+
+- **Zero `system_server` hooks:** Gesture monitoring, visual indicator, and actions run cleanly inside SystemUI (`com.android.systemui`).
+- **Keyboard & Sidebar safe:** Leaves Launcher's `GestureStubView` window bounds intact while checking `Settings.Secure["sidebar_bounds"]` in real time.
+- **Signing:** Release builds sign with `RELEASE_KEYSTORE_*` environment variables (CI) or `~/.signing/hyperedge-signing.properties` (local), falling back to the debug keystore if unconfigured.
+
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleRelease
 ```
 
-Release builds automatically sign with `HYPEREDGE_SIGNING_FILE` (or `~/.signing/hyperedge-signing.properties`) when present, and fall back to the debug key otherwise.
+</details>
 
-## Developer
-- **ziadzero** — https://github.com/Ziadzero0/HyperEdge
+## License
+
+[MIT License](LICENSE) · Developed by [**ziadzero**](https://github.com/Ziadzero0)
