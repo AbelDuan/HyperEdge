@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.BuildConfig
 import com.ziadzero.hyperedge.R
+import com.ziadzero.hyperedge.core.gesture.HyperOsHostMode
 import com.ziadzero.hyperedge.ui.components.HyperDivider
 import com.ziadzero.hyperedge.ui.components.HyperIconBadge
 import com.ziadzero.hyperedge.ui.components.HyperIcons
@@ -54,6 +56,7 @@ fun InfoScreen(
     val hyper = LocalHyperColors.current
     val primary = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
+    val isSystemUiHost = remember(context) { HyperOsHostMode.shouldHostInSystemUi(context) }
 
     Column(
         modifier = Modifier
@@ -202,8 +205,17 @@ fun InfoScreen(
             )
             HyperDivider()
             InfoKeyValueRow(
+                label = stringResource(R.string.info_host_mode),
+                value = stringResource(
+                    if (isSystemUiHost) R.string.info_host_systemui else R.string.info_host_launcher
+                ),
+            )
+            HyperDivider()
+            InfoKeyValueRow(
                 label = stringResource(R.string.info_scopes),
-                value = stringResource(R.string.info_scopes_val),
+                value = stringResource(
+                    if (isSystemUiHost) R.string.info_scopes_val_h4 else R.string.info_scopes_val
+                ),
             )
         }
 

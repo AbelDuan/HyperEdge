@@ -2,7 +2,9 @@ package com.ziadzero.hyperedge.core.config
 
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.GestureDirection
+import com.ziadzero.hyperedge.core.model.SwipeLength
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,8 +15,8 @@ class EdgeConfigTest {
     fun jsonRoundTrip_preservesAllFields() {
         val original = EdgeConfig(
             masterEnabled = false,
-            triggerDistanceDp = 64f,
-            diagonalAngleDeg = 32f,
+            triggerDistancePercent = 20f,
+            diagonalAngleDeg = 58f,
             hapticEnabled = false,
             disableInLandscape = false,
             showActionBadge = false,
@@ -97,5 +99,62 @@ class EdgeConfigTest {
     fun invalidJson_fallsBackToDefaults() {
         assertEquals(EdgeConfig(), EdgeConfig.fromJson("not-json"))
         assertEquals(EdgeConfig(), EdgeConfig.fromJson(null))
+    }
+
+    @Test
+    fun assistantAndCircleToSearch_roundTripCleanly() {
+        val original = EdgeConfig(
+            leftHandle = HandleConfig(
+                straightAction = EdgeAction.ASSISTANT,
+                diagonalUpAction = EdgeAction.CIRCLE_TO_SEARCH,
+            ),
+        )
+        val decoded = EdgeConfig.fromJson(original.toJson())
+        assertEquals(EdgeAction.ASSISTANT, decoded.leftHandle.straightAction)
+        assertEquals(EdgeAction.CIRCLE_TO_SEARCH, decoded.leftHandle.diagonalUpAction)
+    }
+
+    @Test
+    fun longSwipeFields_roundTripAndSanitizeCleanly() {
+        val original = EdgeConfig(
+            triggerDistancePercent = 52f, // clamped independently to 45f
+            longSwipeEnabled = true,
+            longSwipeDistancePercent = 92f, // clamped independently to 80f
+            diagonalAngleDeg = 72f, // clamped to 65f
+            leftHandle = HandleConfig(
+                longStraightAction = EdgeAction.SPLIT_SCREEN,
+                longDiagonalUpAction = EdgeAction.LAUNCH_APP,
+                longDiagonalUpAppPackage = "com.android.chrome",
+                longDiagonalDownAction = EdgeAction.SCREENSHOT,
+            ),
+        )
+
+        val sanitized = original.sanitized()
+        assertEquals(45f, sanitized.triggerDistancePercent, 0.01f)
+        assertEquals(80f, sanitized.longSwipeDistancePercent, 0.01f)
+        assertEquals(65f, sanitized.diagonalAngleDeg, 0.01f)
+
+        // Changing triggerDistancePercent must not alter longSwipeDistancePercent
+        val updatedTrigger = sanitized.copy(triggerDistancePercent = 12f).sanitized()
+        assertEquals(12f, updatedTrigger.triggerDistancePercent, 0.01f)
+        assertEquals(80f, updatedTrigger.longSwipeDistancePercent, 0.01f)
+
+        val decoded = EdgeConfig.fromJson(sanitized.toJson())
+        assertEquals(sanitized, decoded)
+        assertTrue(decoded.longSwipeEnabled)
+        assertEquals(EdgeAction.SPLIT_SCREEN, decoded.leftHandle.actionFor(GestureDirection.STRAIGHT, SwipeLength.LONG))
+        assertEquals("com.android.chrome", decoded.leftHandle.appPackageFor(GestureDirection.DIAGONAL_UP, SwipeLength.LONG))
+        assertEquals(EdgeAction.SCREENSHOT, decoded.leftHandle.actionFor(GestureDirection.DIAGONAL_DOWN, SwipeLength.LONG))
+    }
+
+    @Test
+    fun legacyJsonDpFields_migrateCleanlyToPercentages() {
+        val legacy = """{"masterEnabled": true, "triggerDistanceDp": 55, "longSwipeDistanceDp": 150}"""
+        val decoded = EdgeConfig.fromJson(legacy)
+        assertFalse(decoded.longSwipeEnabled)
+        assertEquals(55f / 394f * 100f, decoded.triggerDistancePercent, 0.2f)
+        assertEquals(150f / 394f * 100f, decoded.longSwipeDistancePercent, 0.2f)
+        assertEquals(EdgeAction.NONE, decoded.rightHandle.actionFor(GestureDirection.STRAIGHT, SwipeLength.LONG))
+        assertNull(decoded.rightHandle.appPackageFor(GestureDirection.DIAGONAL_UP, SwipeLength.LONG))
     }
 }

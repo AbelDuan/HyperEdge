@@ -21,6 +21,7 @@ import com.ziadzero.hyperedge.xposed.Reflect
 internal class EdgeHandlePreviewView(context: Context) : View(context) {
 
     companion object {
+        private const val TYPE_DISPLAY_OVERLAY = 2026
         private const val TYPE_MAGNIFICATION_OVERLAY = 2027
         private const val TYPE_APPLICATION_OVERLAY = 2038
     }
@@ -35,13 +36,14 @@ internal class EdgeHandlePreviewView(context: Context) : View(context) {
         visibility = GONE
     }
 
-    fun attachIfNeeded(wm: WindowManager) {
+    fun attachIfNeeded(wm: WindowManager, preferDisplayOverlay: Boolean = false) {
         if (attached) return
         EdgeLog.safeRun("HandlePreview.attach") {
+            val primaryType = if (preferDisplayOverlay) TYPE_DISPLAY_OVERLAY else TYPE_MAGNIFICATION_OVERLAY
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
-                TYPE_MAGNIFICATION_OVERLAY,
+                primaryType,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -57,8 +59,12 @@ internal class EdgeHandlePreviewView(context: Context) : View(context) {
                     Reflect.setIntField(this, "privateFlags", current or 0x20000000)
                 }
             }
-            val addedPrimary = runCatching { wm.addView(this, lp) }.isSuccess
-            if (!addedPrimary) {
+            var added = runCatching { wm.addView(this, lp) }.isSuccess
+            if (!added && preferDisplayOverlay) {
+                lp.type = TYPE_MAGNIFICATION_OVERLAY
+                added = runCatching { wm.addView(this, lp) }.isSuccess
+            }
+            if (!added) {
                 lp.type = TYPE_APPLICATION_OVERLAY
                 wm.addView(this, lp)
             }

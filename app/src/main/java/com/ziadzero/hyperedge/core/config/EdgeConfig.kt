@@ -1,15 +1,16 @@
 package com.ziadzero.hyperedge.core.config
 
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
-import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.SwipeLength
 import org.json.JSONObject
 
 object EdgePrefs {
-    const val MODULE_PACKAGE = "com.ziadzero.hyperedge"
+    const val MODULE_PACKAGE = "io.github.ziadzero0.hyperedge"
     const val PREFS_NAME = "hyperedge_prefs"
     const val KEY_CONFIG_JSON = "config_json"
-    const val ACTION_EXECUTE_ACTION = "com.ziadzero.hyperedge.ACTION_EXECUTE_ACTION"
+    const val ACTION_EXECUTE_ACTION = "io.github.ziadzero0.hyperedge.ACTION_EXECUTE_ACTION"
     const val EXTRA_ACTION_ID = "action_id"
     const val EXTRA_APP_PACKAGE = "app_package"
 }
@@ -26,29 +27,69 @@ data class HandleConfig(
     val straightAppPackage: String? = null,
     val diagonalUpAppPackage: String? = null,
     val diagonalDownAppPackage: String? = null,
+    val longStraightAction: EdgeAction = EdgeAction.NONE,
+    val longDiagonalUpAction: EdgeAction = EdgeAction.NONE,
+    val longDiagonalDownAction: EdgeAction = EdgeAction.NONE,
+    val longStraightAppPackage: String? = null,
+    val longDiagonalUpAppPackage: String? = null,
+    val longDiagonalDownAppPackage: String? = null,
 ) {
-    fun actionFor(direction: GestureDirection): EdgeAction = when (direction) {
-        GestureDirection.STRAIGHT -> straightAction
-        GestureDirection.DIAGONAL_UP -> diagonalUpAction
-        GestureDirection.DIAGONAL_DOWN -> diagonalDownAction
+    fun actionFor(
+        direction: GestureDirection,
+        length: SwipeLength = SwipeLength.SHORT,
+    ): EdgeAction = when (length) {
+        SwipeLength.SHORT -> when (direction) {
+            GestureDirection.STRAIGHT -> straightAction
+            GestureDirection.DIAGONAL_UP -> diagonalUpAction
+            GestureDirection.DIAGONAL_DOWN -> diagonalDownAction
+        }
+        SwipeLength.LONG -> when (direction) {
+            GestureDirection.STRAIGHT -> longStraightAction
+            GestureDirection.DIAGONAL_UP -> longDiagonalUpAction
+            GestureDirection.DIAGONAL_DOWN -> longDiagonalDownAction
+        }
     }
 
-    fun appPackageFor(direction: GestureDirection): String? = when (direction) {
-        GestureDirection.STRAIGHT -> straightAppPackage
-        GestureDirection.DIAGONAL_UP -> diagonalUpAppPackage
-        GestureDirection.DIAGONAL_DOWN -> diagonalDownAppPackage
-    }?.takeIf { actionFor(direction) == EdgeAction.LAUNCH_APP && it.isNotBlank() }
+    fun hasLongActionFor(direction: GestureDirection): Boolean =
+        actionFor(direction, SwipeLength.LONG) != EdgeAction.NONE
+
+    fun appPackageFor(
+        direction: GestureDirection,
+        length: SwipeLength = SwipeLength.SHORT,
+    ): String? {
+        val raw = when (length) {
+            SwipeLength.SHORT -> when (direction) {
+                GestureDirection.STRAIGHT -> straightAppPackage
+                GestureDirection.DIAGONAL_UP -> diagonalUpAppPackage
+                GestureDirection.DIAGONAL_DOWN -> diagonalDownAppPackage
+            }
+            SwipeLength.LONG -> when (direction) {
+                GestureDirection.STRAIGHT -> longStraightAppPackage
+                GestureDirection.DIAGONAL_UP -> longDiagonalUpAppPackage
+                GestureDirection.DIAGONAL_DOWN -> longDiagonalDownAppPackage
+            }
+        }
+        return raw?.takeIf { actionFor(direction, length) == EdgeAction.LAUNCH_APP && it.isNotBlank() }
+    }
 
     fun withDirectionAction(
         direction: GestureDirection,
         action: EdgeAction,
         appPackage: String? = null,
+        length: SwipeLength = SwipeLength.SHORT,
     ): HandleConfig {
         val cleanPkg = if (action == EdgeAction.LAUNCH_APP) appPackage?.trim()?.takeIf { it.isNotEmpty() } else null
-        return when (direction) {
-            GestureDirection.STRAIGHT -> copy(straightAction = action, straightAppPackage = cleanPkg)
-            GestureDirection.DIAGONAL_UP -> copy(diagonalUpAction = action, diagonalUpAppPackage = cleanPkg)
-            GestureDirection.DIAGONAL_DOWN -> copy(diagonalDownAction = action, diagonalDownAppPackage = cleanPkg)
+        return when (length) {
+            SwipeLength.SHORT -> when (direction) {
+                GestureDirection.STRAIGHT -> copy(straightAction = action, straightAppPackage = cleanPkg)
+                GestureDirection.DIAGONAL_UP -> copy(diagonalUpAction = action, diagonalUpAppPackage = cleanPkg)
+                GestureDirection.DIAGONAL_DOWN -> copy(diagonalDownAction = action, diagonalDownAppPackage = cleanPkg)
+            }
+            SwipeLength.LONG -> when (direction) {
+                GestureDirection.STRAIGHT -> copy(longStraightAction = action, longStraightAppPackage = cleanPkg)
+                GestureDirection.DIAGONAL_UP -> copy(longDiagonalUpAction = action, longDiagonalUpAppPackage = cleanPkg)
+                GestureDirection.DIAGONAL_DOWN -> copy(longDiagonalDownAction = action, longDiagonalDownAppPackage = cleanPkg)
+            }
         }
     }
 
@@ -81,15 +122,12 @@ data class HandleConfig(
         heightPercent = heightPercent.coerceIn(10f, 95f),
         positionPercent = positionPercent.coerceIn(5f, 95f),
         alpha = alpha.coerceIn(0f, 0.9f),
-        straightAppPackage = if (straightAction == EdgeAction.LAUNCH_APP) {
-            straightAppPackage?.trim()?.takeIf { it.isNotEmpty() }
-        } else null,
-        diagonalUpAppPackage = if (diagonalUpAction == EdgeAction.LAUNCH_APP) {
-            diagonalUpAppPackage?.trim()?.takeIf { it.isNotEmpty() }
-        } else null,
-        diagonalDownAppPackage = if (diagonalDownAction == EdgeAction.LAUNCH_APP) {
-            diagonalDownAppPackage?.trim()?.takeIf { it.isNotEmpty() }
-        } else null,
+        straightAppPackage = cleanPackageFor(straightAction, straightAppPackage),
+        diagonalUpAppPackage = cleanPackageFor(diagonalUpAction, diagonalUpAppPackage),
+        diagonalDownAppPackage = cleanPackageFor(diagonalDownAction, diagonalDownAppPackage),
+        longStraightAppPackage = cleanPackageFor(longStraightAction, longStraightAppPackage),
+        longDiagonalUpAppPackage = cleanPackageFor(longDiagonalUpAction, longDiagonalUpAppPackage),
+        longDiagonalDownAppPackage = cleanPackageFor(longDiagonalDownAction, longDiagonalDownAppPackage),
     )
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
@@ -101,15 +139,22 @@ data class HandleConfig(
         put("straightAction", straightAction.id)
         put("diagonalUpAction", diagonalUpAction.id)
         put("diagonalDownAction", diagonalDownAction.id)
-        straightAppPackage?.takeIf { straightAction == EdgeAction.LAUNCH_APP && it.isNotBlank() }?.let {
-            put("straightAppPackage", it)
-        }
-        diagonalUpAppPackage?.takeIf { diagonalUpAction == EdgeAction.LAUNCH_APP && it.isNotBlank() }?.let {
-            put("diagonalUpAppPackage", it)
-        }
-        diagonalDownAppPackage?.takeIf { diagonalDownAction == EdgeAction.LAUNCH_APP && it.isNotBlank() }?.let {
-            put("diagonalDownAppPackage", it)
-        }
+        putAppPackageIfSet("straightAppPackage", straightAction, straightAppPackage)
+        putAppPackageIfSet("diagonalUpAppPackage", diagonalUpAction, diagonalUpAppPackage)
+        putAppPackageIfSet("diagonalDownAppPackage", diagonalDownAction, diagonalDownAppPackage)
+        put("longStraightAction", longStraightAction.id)
+        put("longDiagonalUpAction", longDiagonalUpAction.id)
+        put("longDiagonalDownAction", longDiagonalDownAction.id)
+        putAppPackageIfSet("longStraightAppPackage", longStraightAction, longStraightAppPackage)
+        putAppPackageIfSet("longDiagonalUpAppPackage", longDiagonalUpAction, longDiagonalUpAppPackage)
+        putAppPackageIfSet("longDiagonalDownAppPackage", longDiagonalDownAction, longDiagonalDownAppPackage)
+    }
+
+    private fun cleanPackageFor(action: EdgeAction, pkg: String?): String? =
+        if (action == EdgeAction.LAUNCH_APP) pkg?.trim()?.takeIf { it.isNotEmpty() } else null
+
+    private fun JSONObject.putAppPackageIfSet(key: String, action: EdgeAction, pkg: String?) {
+        pkg?.takeIf { action == EdgeAction.LAUNCH_APP && it.isNotBlank() }?.let { put(key, it) }
     }
 
     companion object {
@@ -149,6 +194,12 @@ data class HandleConfig(
                 straightAppPackage = obj.optString("straightAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.straightAppPackage,
                 diagonalUpAppPackage = obj.optString("diagonalUpAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.diagonalUpAppPackage,
                 diagonalDownAppPackage = obj.optString("diagonalDownAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.diagonalDownAppPackage,
+                longStraightAction = EdgeAction.fromId(obj.optString("longStraightAction", fallback.longStraightAction.id)),
+                longDiagonalUpAction = EdgeAction.fromId(obj.optString("longDiagonalUpAction", fallback.longDiagonalUpAction.id)),
+                longDiagonalDownAction = EdgeAction.fromId(obj.optString("longDiagonalDownAction", fallback.longDiagonalDownAction.id)),
+                longStraightAppPackage = obj.optString("longStraightAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.longStraightAppPackage,
+                longDiagonalUpAppPackage = obj.optString("longDiagonalUpAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.longDiagonalUpAppPackage,
+                longDiagonalDownAppPackage = obj.optString("longDiagonalDownAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.longDiagonalDownAppPackage,
             ).sanitized()
         }
     }
@@ -156,7 +207,9 @@ data class HandleConfig(
 
 data class EdgeConfig(
     val masterEnabled: Boolean = true,
-    val triggerDistanceDp: Float = 55f,
+    val triggerDistancePercent: Float = 14f,
+    val longSwipeEnabled: Boolean = false,
+    val longSwipeDistancePercent: Float = 38f,
     val diagonalAngleDeg: Float = 32f,
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
@@ -170,15 +223,18 @@ data class EdgeConfig(
     }
 
     fun sanitized(): EdgeConfig = copy(
-        triggerDistanceDp = triggerDistanceDp.coerceIn(24f, 96f),
-        diagonalAngleDeg = diagonalAngleDeg.coerceIn(18f, 45f),
+        triggerDistancePercent = triggerDistancePercent.coerceIn(8f, 45f),
+        longSwipeDistancePercent = longSwipeDistancePercent.coerceIn(20f, 80f),
+        diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
         leftHandle = leftHandle.sanitized(),
         rightHandle = rightHandle.sanitized(),
     )
 
     fun toJson(): String = JSONObject().apply {
         put("masterEnabled", masterEnabled)
-        put("triggerDistanceDp", triggerDistanceDp.toDouble())
+        put("triggerDistancePercent", triggerDistancePercent.toDouble())
+        put("longSwipeEnabled", longSwipeEnabled)
+        put("longSwipeDistancePercent", longSwipeDistancePercent.toDouble())
         put("diagonalAngleDeg", diagonalAngleDeg.toDouble())
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
@@ -188,13 +244,31 @@ data class EdgeConfig(
     }.toString()
 
     companion object {
+        private const val LEGACY_REFERENCE_WIDTH_DP = 394.0
+
         fun fromJson(raw: String?): EdgeConfig {
             if (raw.isNullOrBlank()) return EdgeConfig()
             return runCatching {
                 val obj = JSONObject(raw)
+                val shortPct = when {
+                    obj.has("triggerDistancePercent") ->
+                        obj.optDouble("triggerDistancePercent", 14.0).toFloat()
+                    obj.has("triggerDistanceDp") ->
+                        (obj.optDouble("triggerDistanceDp", 55.0) / LEGACY_REFERENCE_WIDTH_DP * 100.0).toFloat()
+                    else -> 14f
+                }
+                val longPct = when {
+                    obj.has("longSwipeDistancePercent") ->
+                        obj.optDouble("longSwipeDistancePercent", 38.0).toFloat()
+                    obj.has("longSwipeDistanceDp") ->
+                        (obj.optDouble("longSwipeDistanceDp", 150.0) / LEGACY_REFERENCE_WIDTH_DP * 100.0).toFloat()
+                    else -> 38f
+                }
                 EdgeConfig(
                     masterEnabled = obj.optBoolean("masterEnabled", true),
-                    triggerDistanceDp = obj.optDouble("triggerDistanceDp", 55.0).toFloat(),
+                    triggerDistancePercent = shortPct,
+                    longSwipeEnabled = obj.optBoolean("longSwipeEnabled", false),
+                    longSwipeDistancePercent = longPct,
                     diagonalAngleDeg = obj.optDouble("diagonalAngleDeg", 32.0).toFloat(),
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
                     disableInLandscape = obj.optBoolean("disableInLandscape", true),

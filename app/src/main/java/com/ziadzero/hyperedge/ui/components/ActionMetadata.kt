@@ -40,6 +40,8 @@ object ActionMetadata {
         EdgeAction.RINGER_MODE -> ActionCategory.MEDIA
 
         EdgeAction.LAUNCH_APP,
+        EdgeAction.ASSISTANT,
+        EdgeAction.CIRCLE_TO_SEARCH,
         EdgeAction.FLASHLIGHT,
         EdgeAction.AUTO_ROTATE,
         EdgeAction.SCREENSHOT,
@@ -67,6 +69,8 @@ object ActionMetadata {
         EdgeAction.VOLUME_PANEL -> HyperIcons.VolumeUp
         EdgeAction.RINGER_MODE -> HyperIcons.VolumeOff
         EdgeAction.AUTO_ROTATE -> HyperIcons.ScreenRotation
+        EdgeAction.ASSISTANT -> HyperIcons.AutoAwesome
+        EdgeAction.CIRCLE_TO_SEARCH -> HyperIcons.ImageSearch
     }
 
     fun accentColor(action: EdgeAction, isDark: Boolean): Color = when (action) {
@@ -94,6 +98,8 @@ object ActionMetadata {
         EdgeAction.RINGER_MODE -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0D9488)
 
         EdgeAction.LAUNCH_APP -> if (isDark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+        EdgeAction.ASSISTANT -> if (isDark) Color(0xFF818CF8) else Color(0xFF4F46E5)
+        EdgeAction.CIRCLE_TO_SEARCH -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
         EdgeAction.FLASHLIGHT,
         EdgeAction.SCREEN_OFF -> if (isDark) Color(0xFFFF9F43) else Color(0xFFE67E22)
         EdgeAction.SCREENSHOT -> if (isDark) Color(0xFFFF6B8A) else Color(0xFFE11D48)
@@ -140,6 +146,8 @@ fun actionLabel(action: EdgeAction): String = when (action) {
     EdgeAction.VOLUME_PANEL -> stringResource(R.string.action_volume_panel)
     EdgeAction.RINGER_MODE -> stringResource(R.string.action_ringer_mode)
     EdgeAction.AUTO_ROTATE -> stringResource(R.string.action_auto_rotate)
+    EdgeAction.ASSISTANT -> stringResource(R.string.action_assistant)
+    EdgeAction.CIRCLE_TO_SEARCH -> stringResource(R.string.action_circle_to_search)
 }
 
 @Composable

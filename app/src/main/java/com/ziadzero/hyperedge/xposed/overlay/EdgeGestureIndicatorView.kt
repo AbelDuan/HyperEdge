@@ -39,6 +39,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         private val CUBIC_EASE_OUT = DecelerateInterpolator(1.5f)
         private val QUAD_EASE_OUT = DecelerateInterpolator()
         private val LAUNCHER_PACKAGES = listOf("com.mi.android.globallauncher", "com.miui.home")
+        private const val TYPE_DISPLAY_OVERLAY = 2026
         private const val TYPE_MAGNIFICATION_OVERLAY = 2027
         private const val TYPE_APPLICATION_OVERLAY = 2038
     }
@@ -94,6 +95,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
     private var curArrowAlpha = 0
     private var armed = false
     private var showBadge = false
+    private var isLongSwipe = false
 
     private var displayAngleDeg = 0f
     private var targetAngleDeg = 0f
@@ -146,12 +148,17 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
             true
         }.getOrDefault(false)
 
-    fun attachIfNeeded(wm: WindowManager) {
+    fun attachIfNeeded(wm: WindowManager, preferDisplayOverlay: Boolean = false) {
         if (attached) return
         EdgeLog.safeRun("Indicator.attach") {
-            val lp = buildOverlayParams(TYPE_MAGNIFICATION_OVERLAY)
-            val addedPrimary = runCatching { wm.addView(this, lp) }.isSuccess
-            if (!addedPrimary) {
+            val primaryType = if (preferDisplayOverlay) TYPE_DISPLAY_OVERLAY else TYPE_MAGNIFICATION_OVERLAY
+            val lp = buildOverlayParams(primaryType)
+            var added = runCatching { wm.addView(this, lp) }.isSuccess
+            if (!added && preferDisplayOverlay) {
+                lp.type = TYPE_MAGNIFICATION_OVERLAY
+                added = runCatching { wm.addView(this, lp) }.isSuccess
+            }
+            if (!added) {
                 lp.type = TYPE_APPLICATION_OVERLAY
                 wm.addView(this, lp)
             }
@@ -197,6 +204,8 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         armed: Boolean,
         showBadge: Boolean,
         appPackage: String? = null,
+        isLongSwipe: Boolean = false,
+        triggerDistancePx: Float = 0f,
     ) {
         finishAnimator?.cancel()
         val firstShow = visibility != VISIBLE || this.side != side
@@ -208,9 +217,11 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         this.direction = direction
         this.action = action
         this.appPackage = appPackage
-        this.backgroundScale = computeHyperScale(effectiveOffsetPx)
+        val baseScale = computeHyperScale(effectiveOffsetPx, triggerDistancePx)
+        this.backgroundScale = if (isLongSwipe) baseScale * 1.12f else baseScale
         this.armed = armed
         this.showBadge = showBadge
+        this.isLongSwipe = isLongSwipe
 
         val nextTargetAngle = targetAngleFor(side, direction)
         if (firstShow) {
@@ -248,6 +259,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
                     backgroundScale = 0f
                     curArrowAlpha = 0
                     arrowPaint.alpha = 0
+                    isLongSwipe = false
                     visibility = GONE
                 }
             }
@@ -275,9 +287,10 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
      *   afterFrictionValue(v, range) = sign * (x^3 / 3 - x^2 + x) * range, x = min(|v| / range, 1)
      *   laterFriction(v, 0.8, 2.0, 0.5) on (offset / 360)
      */
-    private fun computeHyperScale(offsetPx: Float): Float {
+    private fun computeHyperScale(offsetPx: Float, triggerDistancePx: Float): Float {
         if (offsetPx <= 0f) return 0f
-        return laterFriction(offsetPx / 360f, threshold = 0.8f, range = 2.0f, scale = 0.5f)
+        val scaleRefPx = if (triggerDistancePx > 0f) triggerDistancePx * 2.15f else 120f * density
+        return laterFriction(offsetPx / scaleRefPx, threshold = 0.8f, range = 2.0f, scale = 0.5f)
     }
 
     private fun laterFriction(value: Float, threshold: Float, range: Float, scale: Float): Float {
@@ -351,6 +364,9 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
                 canvas.save()
                 canvas.translate(arrowCx, cy)
                 canvas.rotate(displayAngleDeg)
+                if (isLongSwipe) {
+                    canvas.scale(1.16f, 1.16f)
+                }
                 canvas.drawBitmap(
                     arrowBmp,
                     -arrowBmp.width / 2f,
@@ -393,6 +409,9 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
                 canvas.save()
                 canvas.translate(arrowCx, cy)
                 canvas.rotate(displayAngleDeg)
+                if (isLongSwipe) {
+                    canvas.scale(1.16f, 1.16f)
+                }
                 fallbackChevronPath.reset()
                 // Points LEFT (`<`) matching `gesture_back_arrow`
                 fallbackChevronPath.moveTo(r * 0.42f, -r * 0.88f)
@@ -445,7 +464,12 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         )
 
         badgeRect.set(bx, by, bx + badgeW, by + badgeH)
-        badgeBgPaint.color = Color.argb((210 * presenceAlpha).toInt().coerceIn(0, 255), 24, 24, 28)
+        val badgeAlpha = ((if (isLongSwipe) 225 else 210) * presenceAlpha).toInt().coerceIn(0, 255)
+        badgeBgPaint.color = if (isLongSwipe) {
+            Color.argb(badgeAlpha, 28, 92, 232)
+        } else {
+            Color.argb(badgeAlpha, 24, 24, 28)
+        }
         badgeTextPaint.alpha = (255 * presenceAlpha).toInt().coerceIn(0, 255)
 
         canvas.drawRoundRect(badgeRect, badgeH / 2f, badgeH / 2f, badgeBgPaint)
@@ -474,6 +498,8 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         EdgeAction.VOLUME_PANEL -> "Volume"
         EdgeAction.RINGER_MODE -> "Sound Mode"
         EdgeAction.AUTO_ROTATE -> "Auto-Rotate"
+        EdgeAction.ASSISTANT -> "Assistant"
+        EdgeAction.CIRCLE_TO_SEARCH -> "Circle Search"
     }
 
     private fun resolveAppLabel(pkg: String?): String {

@@ -33,9 +33,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.R
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
-import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.SwipeLength
 import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,6 +44,7 @@ import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 fun ActionPickerSheet(
     side: EdgeSide,
     direction: GestureDirection,
+    swipeLength: SwipeLength = SwipeLength.SHORT,
     currentAction: EdgeAction,
     onSelectAction: (EdgeAction) -> Unit,
     onDismiss: () -> Unit,
@@ -80,8 +82,13 @@ fun ActionPickerSheet(
                     val sideTitle = stringResource(
                         if (side == EdgeSide.LEFT) R.string.tab_left_handle else R.string.tab_right_handle
                     )
+                    val lengthSuffix = if (swipeLength == SwipeLength.LONG) {
+                        " · ${stringResource(R.string.swipe_length_long)}"
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = "$sideTitle · ${directionLabel(direction)}",
+                        text = "$sideTitle · ${directionLabel(direction)}$lengthSuffix",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

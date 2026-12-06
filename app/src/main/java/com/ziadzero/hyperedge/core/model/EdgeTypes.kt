@@ -12,7 +12,7 @@ enum class GestureDirection {
 }
 
 /**
- * Kept in Phase 1 data model so Phase 2 can add LONG swipe without breaking config schema.
+ * Swipe distance tier per direction: standard [SHORT] swipe or deeper [LONG] swipe.
  */
 enum class SwipeLength {
     SHORT,
@@ -39,7 +39,9 @@ enum class EdgeAction(val id: String) {
     PREV_TRACK("prev_track"),
     VOLUME_PANEL("volume_panel"),
     RINGER_MODE("ringer_mode"),
-    AUTO_ROTATE("auto_rotate");
+    AUTO_ROTATE("auto_rotate"),
+    ASSISTANT("assistant"),
+    CIRCLE_TO_SEARCH("circle_to_search");
 
     companion object {
         fun fromId(id: String?): EdgeAction =

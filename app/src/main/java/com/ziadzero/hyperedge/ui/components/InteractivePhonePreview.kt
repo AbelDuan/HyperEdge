@@ -1,7 +1,12 @@
 package com.ziadzero.hyperedge.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -42,15 +47,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.HandleConfig
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
-import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.SwipeLength
 import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -61,14 +68,18 @@ import kotlin.math.sin
 fun InteractivePhonePreview(
     config: EdgeConfig,
     selectedSide: EdgeSide,
+    selectedLength: SwipeLength,
     onSelectSide: (EdgeSide) -> Unit,
+    onSelectLength: (SwipeLength) -> Unit,
     onToggleHandleEnabled: (Boolean) -> Unit,
+    onToggleLongSwipe: (Boolean) -> Unit,
     onPickDirection: (GestureDirection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val hyper = LocalHyperColors.current
     val primary = MaterialTheme.colorScheme.primary
     val activeHandle = config.handleFor(selectedSide)
+    val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
     val previewAlpha by animateFloatAsState(
         targetValue = if (config.masterEnabled) 1f else 0.45f,
         animationSpec = tween(200),
@@ -138,6 +149,7 @@ fun InteractivePhonePreview(
                         PhoneSilhouetteCanvas(
                             config = config,
                             selectedSide = selectedSide,
+                            selectedLength = activeLength,
                             onSelectSide = onSelectSide,
                         )
                     }
@@ -146,27 +158,38 @@ fun InteractivePhonePreview(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        AnimatedVisibility(
+                            visible = config.longSwipeEnabled,
+                            enter = fadeIn(tween(180)) + expandVertically(tween(180)),
+                            exit = fadeOut(tween(140)) + shrinkVertically(tween(160)),
+                        ) {
+                            SwipeLengthSwitcher(
+                                selectedLength = activeLength,
+                                enabled = config.masterEnabled && activeHandle.enabled,
+                                onSelectLength = onSelectLength,
+                            )
+                        }
                         PreviewDirectionChip(
                             side = selectedSide,
                             direction = GestureDirection.DIAGONAL_UP,
-                            action = activeHandle.diagonalUpAction,
-                            appPackage = activeHandle.diagonalUpAppPackage,
+                            action = activeHandle.actionFor(GestureDirection.DIAGONAL_UP, activeLength),
+                            appPackage = activeHandle.appPackageFor(GestureDirection.DIAGONAL_UP, activeLength),
                             enabled = config.masterEnabled && activeHandle.enabled,
                             onClick = { onPickDirection(GestureDirection.DIAGONAL_UP) },
                         )
                         PreviewDirectionChip(
                             side = selectedSide,
                             direction = GestureDirection.STRAIGHT,
-                            action = activeHandle.straightAction,
-                            appPackage = activeHandle.straightAppPackage,
+                            action = activeHandle.actionFor(GestureDirection.STRAIGHT, activeLength),
+                            appPackage = activeHandle.appPackageFor(GestureDirection.STRAIGHT, activeLength),
                             enabled = config.masterEnabled && activeHandle.enabled,
                             onClick = { onPickDirection(GestureDirection.STRAIGHT) },
                         )
                         PreviewDirectionChip(
                             side = selectedSide,
                             direction = GestureDirection.DIAGONAL_DOWN,
-                            action = activeHandle.diagonalDownAction,
-                            appPackage = activeHandle.diagonalDownAppPackage,
+                            action = activeHandle.actionFor(GestureDirection.DIAGONAL_DOWN, activeLength),
+                            appPackage = activeHandle.appPackageFor(GestureDirection.DIAGONAL_DOWN, activeLength),
                             enabled = config.masterEnabled && activeHandle.enabled,
                             onClick = { onPickDirection(GestureDirection.DIAGONAL_DOWN) },
                         )
@@ -179,6 +202,74 @@ fun InteractivePhonePreview(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            HyperDivider()
+
+            HyperToggleRow(
+                icon = HyperIcons.Swipe,
+                iconTint = Color(0xFF7B61FF),
+                title = stringResource(R.string.toggle_long_swipe),
+                subtitle = stringResource(R.string.toggle_long_swipe_sub),
+                checked = config.longSwipeEnabled,
+                enabled = config.masterEnabled,
+                onCheckedChange = onToggleLongSwipe,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwipeLengthSwitcher(
+    selectedLength: SwipeLength,
+    enabled: Boolean,
+    onSelectLength: (SwipeLength) -> Unit,
+) {
+    val hyper = LocalHyperColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    val longAccent = Color(0xFF7B61FF)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = hyper.subtleFill,
+        border = BorderStroke(0.75.dp, hyper.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp)
+            .alpha(if (enabled) 1f else 0.55f),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            listOf(
+                SwipeLength.SHORT to R.string.swipe_length_short,
+                SwipeLength.LONG to R.string.swipe_length_long,
+            ).forEach { (len, labelRes) ->
+                val isSelected = selectedLength == len
+                val activeTint = if (len == SwipeLength.LONG) longAccent else primary
+                Surface(
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (isSelected) activeTint.copy(alpha = if (hyper.isDark) 0.24f else 0.14f) else Color.Transparent,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable(enabled = enabled) { onSelectLength(len) },
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) activeTint else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 7.dp, horizontal = 8.dp),
+                    )
+                }
             }
         }
     }
@@ -260,6 +351,7 @@ private fun PreviewDirectionChip(
 private fun PhoneSilhouetteCanvas(
     config: EdgeConfig,
     selectedSide: EdgeSide,
+    selectedLength: SwipeLength,
     onSelectSide: (EdgeSide) -> Unit,
 ) {
     val hyper = LocalHyperColors.current
@@ -275,9 +367,14 @@ private fun PhoneSilhouetteCanvas(
         label = "previewAngle",
     )
     val animatedTrigger by animateFloatAsState(
-        targetValue = config.triggerDistanceDp,
+        targetValue = config.triggerDistancePercent,
         animationSpec = tween(100),
         label = "previewTrigger",
+    )
+    val animatedLongTrigger by animateFloatAsState(
+        targetValue = config.longSwipeDistancePercent,
+        animationSpec = tween(100),
+        label = "previewLongTrigger",
     )
 
     Box(
@@ -385,13 +482,19 @@ private fun PhoneSilhouetteCanvas(
                     val startX = if (side == EdgeSide.LEFT) x + scaledW + 4.dp.toPx() else x - 4.dp.toPx()
                     val dirSign = if (side == EdgeSide.LEFT) 1f else -1f
 
-                    val normTrigger = ((animatedTrigger - 30f) / (84f - 30f)).coerceIn(0f, 1f)
-                    val rayLen = w * (0.40f + normTrigger * 0.22f)
+                    val rayAccent = if (selectedLength == SwipeLength.LONG) Color(0xFF7B61FF) else primary
+                    val rayLen = if (selectedLength == SwipeLength.LONG) {
+                        val normLong = ((animatedLongTrigger - 20f) / (80f - 20f)).coerceIn(0f, 1f)
+                        w * (0.40f + normLong * 0.30f)
+                    } else {
+                        val normShort = ((animatedTrigger - 8f) / (45f - 8f)).coerceIn(0f, 1f)
+                        w * (0.30f + normShort * 0.24f)
+                    }
 
                     val sectorRadius = rayLen * 0.72f
                     val sweepStart = if (side == EdgeSide.LEFT) -animatedAngle else 180f - animatedAngle
                     drawArc(
-                        color = primary.copy(alpha = 0.14f),
+                        color = rayAccent.copy(alpha = 0.14f),
                         startAngle = sweepStart,
                         sweepAngle = animatedAngle * 2f,
                         useCenter = true,
@@ -403,7 +506,7 @@ private fun PhoneSilhouetteCanvas(
                         val endX = startX + dirSign * rayLen * dxFactor
                         val endY = midY + rayLen * dyFactor
                         val assigned = action != EdgeAction.NONE
-                        val rayColor = if (assigned) primary else onSurfaceVar.copy(alpha = 0.35f)
+                        val rayColor = if (assigned) rayAccent else onSurfaceVar.copy(alpha = 0.35f)
                         val strokeW = if (assigned) 2.dp.toPx() else 1.2.dp.toPx()
                         val dash = if (assigned) null else PathEffect.dashPathEffect(floatArrayOf(6f, 5f))
 
@@ -447,10 +550,10 @@ private fun PhoneSilhouetteCanvas(
                         }
                     }
 
-                    val visualDiagRad = (animatedAngle + 10f).coerceAtMost(58f) * (PI.toFloat() / 180f)
-                    drawRay(handle.diagonalUpAction, -sin(visualDiagRad), cos(visualDiagRad))
-                    drawRay(handle.straightAction, 0f, 1f)
-                    drawRay(handle.diagonalDownAction, sin(visualDiagRad), cos(visualDiagRad))
+                    val visualDiagRad = ((animatedAngle + 86f) / 2f).coerceAtMost(76f) * (PI.toFloat() / 180f)
+                    drawRay(handle.actionFor(GestureDirection.DIAGONAL_UP, selectedLength), -sin(visualDiagRad), cos(visualDiagRad))
+                    drawRay(handle.actionFor(GestureDirection.STRAIGHT, selectedLength), 0f, 1f)
+                    drawRay(handle.actionFor(GestureDirection.DIAGONAL_DOWN, selectedLength), sin(visualDiagRad), cos(visualDiagRad))
                 }
             }
 

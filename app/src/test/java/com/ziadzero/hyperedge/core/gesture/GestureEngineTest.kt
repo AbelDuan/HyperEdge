@@ -7,9 +7,10 @@ import com.ziadzero.hyperedge.core.gesture.GestureEngine.Companion.ACTION_DOWN
 import com.ziadzero.hyperedge.core.gesture.GestureEngine.Companion.ACTION_MOVE
 import com.ziadzero.hyperedge.core.gesture.GestureEngine.Companion.ACTION_UP
 import com.ziadzero.hyperedge.core.gesture.GestureEngine.GestureEvent
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
-import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.SwipeLength
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,7 +23,7 @@ class GestureEngineTest {
     private val density = 3.0f
     private val config = EdgeConfig(
         masterEnabled = true,
-        triggerDistanceDp = 55f, // 165px @ 3.0f (mirrors HyperOS 180px @ 520dpi)
+        triggerDistancePercent = 13f, // 166.4px on 1280px wide screen
         diagonalAngleDeg = 32f,
         disableInLandscape = true,
         leftHandle = HandleConfig(
@@ -270,5 +271,145 @@ class GestureEngineTest {
         assertTrue(send(engine, ACTION_MOVE, 1220f, 1600f) is GestureEvent.PilferAndStart)
         assertEquals(GestureEvent.Cancel, send(engine, ACTION_CANCEL, 1220f, 1600f))
         assertFalse(engine.isTrackingOrActive())
+    }
+
+    @Test
+    fun longSwipe_whenEnabledAndAssigned_entersLongAndCommitsLongAction() {
+        val longCfg = config.copy(
+            longSwipeEnabled = true,
+            longSwipeDistancePercent = 65f, // 832px on 1280px screen (past half screen)
+            rightHandle = config.rightHandle.copy(
+                longStraightAction = EdgeAction.SPLIT_SCREEN,
+            ),
+        )
+        val engine = GestureEngine()
+        val startY = 1600f
+        send(engine, ACTION_DOWN, 1270f, startY, cfg = longCfg)
+        send(engine, ACTION_MOVE, 1220f, startY, cfg = longCfg)
+
+        // Short threshold (166.4px) -> arms SHORT
+        val shortArm = send(engine, ACTION_MOVE, 1080f, startY, cfg = longCfg) as GestureEvent.Update
+        assertTrue(shortArm.armed)
+        assertEquals(SwipeLength.SHORT, shortArm.swipeLength)
+        assertFalse(shortArm.justEnteredLong)
+        assertEquals(EdgeAction.BACK, shortArm.action)
+
+        // Past Long threshold (840px inward -> x = 430) -> enters LONG
+        val longArm = send(engine, ACTION_MOVE, 430f, startY, cfg = longCfg) as GestureEvent.Update
+        assertTrue(longArm.armed)
+        assertEquals(SwipeLength.LONG, longArm.swipeLength)
+        assertTrue(longArm.justEnteredLong)
+        assertEquals(EdgeAction.SPLIT_SCREEN, longArm.action)
+
+        assertEquals(
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.SPLIT_SCREEN, null, SwipeLength.LONG),
+            send(engine, ACTION_UP, 430f, startY, cfg = longCfg),
+        )
+    }
+
+    @Test
+    fun longSwipe_pullBackToShort_revertsAndCommitsShortAction() {
+        val longCfg = config.copy(
+            longSwipeEnabled = true,
+            longSwipeDistancePercent = 30f, // enter 384px, exit 352px (2.5% hysteresis)
+            rightHandle = config.rightHandle.copy(
+                longStraightAction = EdgeAction.SPLIT_SCREEN,
+            ),
+        )
+        val engine = GestureEngine()
+        val startY = 1600f
+        send(engine, ACTION_DOWN, 1270f, startY, cfg = longCfg)
+        send(engine, ACTION_MOVE, 1220f, startY, cfg = longCfg)
+        val enteredLong = send(engine, ACTION_MOVE, 870f, startY, cfg = longCfg) as GestureEvent.Update
+        assertEquals(SwipeLength.LONG, enteredLong.swipeLength)
+
+        // Inside hysteresis band (360px inward -> x = 910) -> stays LONG
+        val hysteresisHold = send(engine, ACTION_MOVE, 910f, startY, cfg = longCfg) as GestureEvent.Update
+        assertEquals(SwipeLength.LONG, hysteresisHold.swipeLength)
+
+        // Retreat to 250px inward (x = 1020, still > 166.4px short) -> cleanly reverts to SHORT
+        val revertedShort = send(engine, ACTION_MOVE, 1020f, startY, cfg = longCfg) as GestureEvent.Update
+        assertEquals(SwipeLength.SHORT, revertedShort.swipeLength)
+        assertEquals(EdgeAction.BACK, revertedShort.action)
+
+        assertEquals(
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, null, SwipeLength.SHORT),
+            send(engine, ACTION_UP, 1020f, startY, cfg = longCfg),
+        )
+    }
+
+    @Test
+    fun largeTriggerDistance_preventsShortFastFlickBypass() {
+        val longTriggerCfg = config.copy(triggerDistancePercent = 40f) // 512px threshold, min flick 60% = 307px
+        val engine = GestureEngine()
+        val startY = 1600f
+        send(engine, ACTION_DOWN, 1270f, startY, cfg = longTriggerCfg, downTimeMs = 1000L, eventTimeMs = 1000L)
+        send(engine, ACTION_MOVE, 1230f, startY, cfg = longTriggerCfg, downTimeMs = 1000L, eventTimeMs = 1010L)
+        // 105px (35dp) fast flick -> below 307px minFlickPx -> must cancel cleanly
+        send(engine, ACTION_MOVE, 1165f, startY, cfg = longTriggerCfg, downTimeMs = 1000L, eventTimeMs = 1030L)
+        assertEquals(
+            GestureEvent.Cancel,
+            send(engine, ACTION_UP, 1165f, startY, cfg = longTriggerCfg, downTimeMs = 1000L, eventTimeMs = 1035L),
+        )
+    }
+
+    @Test
+    fun longSwipe_whenDisabledOrUnassigned_staysShort() {
+        val disabledLongCfg = config.copy(
+            longSwipeEnabled = false,
+            longSwipeDistancePercent = 30f,
+            rightHandle = config.rightHandle.copy(longStraightAction = EdgeAction.SPLIT_SCREEN),
+        )
+        val engine1 = GestureEngine()
+        send(engine1, ACTION_DOWN, 1270f, 1600f, cfg = disabledLongCfg)
+        send(engine1, ACTION_MOVE, 1220f, 1600f, cfg = disabledLongCfg)
+        val deepDisabled = send(engine1, ACTION_MOVE, 800f, 1600f, cfg = disabledLongCfg) as GestureEvent.Update
+        assertEquals(SwipeLength.SHORT, deepDisabled.swipeLength)
+        assertFalse(deepDisabled.justEnteredLong)
+
+        // Enabled globally, but DIAGONAL_UP long action is NONE -> stays SHORT
+        val unassignedDirCfg = config.copy(longSwipeEnabled = true, longSwipeDistancePercent = 30f)
+        val engine2 = GestureEngine()
+        send(engine2, ACTION_DOWN, 1270f, 1600f, cfg = unassignedDirCfg)
+        send(engine2, ACTION_MOVE, 1200f, 1520f, cfg = unassignedDirCfg)
+        val deepUnassigned = send(engine2, ACTION_MOVE, 800f, 1230f, cfg = unassignedDirCfg) as GestureEvent.Update
+        assertEquals(GestureDirection.DIAGONAL_UP, deepUnassigned.direction)
+        assertEquals(SwipeLength.SHORT, deepUnassigned.swipeLength)
+    }
+
+    @Test
+    fun longSwipe_fastFlick_alwaysCommitsShort() {
+        val longCfg = config.copy(
+            longSwipeEnabled = true,
+            longSwipeDistancePercent = 30f,
+            rightHandle = config.rightHandle.copy(longStraightAction = EdgeAction.SPLIT_SCREEN),
+        )
+        val engine = GestureEngine()
+        val startY = 1600f
+        send(engine, ACTION_DOWN, 1270f, startY, cfg = longCfg, downTimeMs = 1000L, eventTimeMs = 1000L)
+        send(engine, ACTION_MOVE, 1230f, startY, cfg = longCfg, downTimeMs = 1000L, eventTimeMs = 1015L)
+        // 110px inward (< 166.4px) in 35ms -> fast flick
+        send(engine, ACTION_MOVE, 1160f, startY, cfg = longCfg, downTimeMs = 1000L, eventTimeMs = 1030L)
+        assertEquals(
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, null, SwipeLength.SHORT),
+            send(engine, ACTION_UP, 1160f, startY, cfg = longCfg, downTimeMs = 1000L, eventTimeMs = 1035L),
+        )
+    }
+
+    @Test
+    fun highDiagonalAngle_past45Deg_classifiesStraightAndSteepDiagonalCleanly() {
+        val steepCfg = config.copy(diagonalAngleDeg = 58f)
+        val engine = GestureEngine()
+        val startY = 1600f
+        send(engine, ACTION_DOWN, 1270f, startY, cfg = steepCfg)
+
+        // ~49.4 degrees (dx=60, dy=-70) -> still inside 58 deg -> stays STRAIGHT
+        val midStraight = send(engine, ACTION_MOVE, 1210f, startY - 70f, cfg = steepCfg) as GestureEvent.PilferAndStart
+        assertEquals(GestureDirection.STRAIGHT, midStraight.direction)
+
+        // ~68.2 degrees (dx=100, dy=-250) -> past 58 deg -> DIAGONAL_UP & armed (effOffset = min(269, 145) wait -> use dx=130, dy=-320 -> effOffset = 188.5 > 166.4)
+        val diagArm = send(engine, ACTION_MOVE, 1140f, startY - 320f, cfg = steepCfg) as GestureEvent.Update
+        assertEquals(GestureDirection.DIAGONAL_UP, diagArm.direction)
+        assertTrue(diagArm.armed)
     }
 }

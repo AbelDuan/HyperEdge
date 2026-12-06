@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import com.ziadzero.hyperedge.core.config.EdgePrefs
+import com.ziadzero.hyperedge.core.gesture.HyperOsHostMode
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.xposed.ConfigBridge
 import com.ziadzero.hyperedge.xposed.EdgeLog
@@ -14,8 +15,9 @@ import com.ziadzero.hyperedge.xposed.HookRegistry
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Minimal SystemUI host responsible only for capturing SystemUI controller singletons and executing
- * committed `EdgeAction` commands dispatched from Launcher's `GestureStubView` host.
+ * SystemUI entry point: captures SystemUI controller singletons, executes committed [EdgeAction]s
+ * across all HyperOS versions (via broadcast from Launcher on HyperOS 1–3), and hosts native
+ * `type=2027` gesture stub windows via [SystemUiGestureStubHost] on HyperOS 4+.
  */
 internal object SystemUiHook {
 
@@ -31,6 +33,7 @@ internal object SystemUiHook {
     }
 
     fun onHotReloading(out: MutableMap<String, Any>) {
+        SystemUiGestureStubHost.stop()
         HyperActionExecutor.saveState(out)
         val ctx = appContextRef
         if (ctx != null) {
@@ -79,7 +82,12 @@ internal object SystemUiHook {
                     appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
                     actionReceiver = receiver
                 }
-                EdgeLog.d("SystemUI action receiver active")
+                if (HyperOsHostMode.shouldHostInSystemUi(appContext)) {
+                    EdgeLog.i("Host mode: SystemUI (HyperOS 4+)")
+                    SystemUiGestureStubHost.start(appContext)
+                } else {
+                    EdgeLog.i("Host mode: Launcher (SystemUI action receiver active)")
+                }
             }
         }
         if (Looper.myLooper() == Looper.getMainLooper()) {

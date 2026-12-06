@@ -25,6 +25,11 @@
     <string name="handle_enabled">تفعيل الجنب</string>
 
     <string name="section_gestures">أوامر السحب</string>
+    <string name="swipe_length_short">قصير</string>
+    <string name="swipe_length_long">طويل</string>
+    <string name="toggle_long_swipe">السحب الطويل</string>
+    <string name="toggle_long_swipe_sub">اسحب أبعد لتنفيذ أوامر إضافية</string>
+    <string name="slider_long_swipe_distance">مسافة السحب الطويل</string>
     <string name="dir_straight">مستقيم</string>
     <string name="dir_diagonal_up">مايل لفوق</string>
     <string name="dir_diagonal_down">مايل لتحت</string>
@@ -69,8 +74,12 @@
     <string name="info_github">GitHub</string>
     <string name="info_repo_name">Ziadzero0/HyperEdge</string>
     <string name="info_status">LSPosed</string>
+    <string name="info_host_mode">وضع التشغيل</string>
+    <string name="info_host_launcher">اللانشر · GestureStub</string>
+    <string name="info_host_systemui">SystemUI · مدمج (HyperOS 4)</string>
     <string name="info_scopes">التطبيقات المستهدفة</string>
     <string name="info_scopes_val">SystemUI، اللانشر</string>
+    <string name="info_scopes_val_h4">SystemUI</string>
     <string name="info_maintenance">خيارات</string>
     <string name="reset_slider_cd">إرجاع القيمة</string>
 
@@ -94,6 +103,8 @@
     <string name="action_volume_panel">لوحة الصوت</string>
     <string name="action_ringer_mode">وضع الصوت</string>
     <string name="action_auto_rotate">تدوير الشاشة</string>
+    <string name="action_assistant">المساعد الصوتي</string>
+    <string name="action_circle_to_search">البحث الدائري</string>
 
     <string name="pick_app_title">اختر تطبيق</string>
     <string name="pick_app_search">ابحث عن تطبيق</string>

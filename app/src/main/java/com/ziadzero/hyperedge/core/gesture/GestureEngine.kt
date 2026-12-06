@@ -1,9 +1,10 @@
 package com.ziadzero.hyperedge.core.gesture
 
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
-import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.SwipeLength
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -38,9 +39,12 @@ class GestureEngine {
         private const val DIRECTION_HYSTERESIS_DEG = 6f
 
         private const val DIAGONAL_OFFSET_GAIN = 1.45f
-        private const val FAST_FLICK_SPEED_PX_PER_MS = 2.0f
+        private const val FAST_FLICK_SPEED_DP_PER_MS = 0.85f
         private const val FAST_FLICK_MIN_OFFSET_DP = 20f
+        private const val FAST_FLICK_TRIGGER_RATIO = 0.60f
         private const val RETREAT_GUARD_DP = 8f
+        private const val LONG_HYSTERESIS_PERCENT = 2.5f
+        private const val MIN_LONG_GAP_PERCENT = 6f
         private const val MAX_PROGRESS = 1.35f
     }
 
@@ -74,6 +78,8 @@ class GestureEngine {
             val armed: Boolean,
             val justArmed: Boolean,
             val appPackage: String? = null,
+            val swipeLength: SwipeLength = SwipeLength.SHORT,
+            val justEnteredLong: Boolean = false,
         ) : GestureEvent
 
         data class Commit(
@@ -81,6 +87,7 @@ class GestureEngine {
             val direction: GestureDirection,
             val action: EdgeAction,
             val appPackage: String? = null,
+            val swipeLength: SwipeLength = SwipeLength.SHORT,
         ) : GestureEvent
 
         data object Cancel : GestureEvent
@@ -93,9 +100,12 @@ class GestureEngine {
     private var peakEffectiveOffset = 0f
     private var lastEffectiveOffset = 0f
     private var currentDirection = GestureDirection.STRAIGHT
+    private var swipeLength = SwipeLength.SHORT
     private var armed = false
 
     fun isTrackingOrActive(): Boolean = state == State.TRACKING || state == State.ACTIVE
+
+    fun isTracking(): Boolean = state == State.TRACKING
 
     fun reset() {
         state = State.IDLE
@@ -103,6 +113,7 @@ class GestureEngine {
         peakEffectiveOffset = 0f
         lastEffectiveOffset = 0f
         currentDirection = GestureDirection.STRAIGHT
+        swipeLength = SwipeLength.SHORT
     }
 
     fun onMotionEvent(
@@ -141,8 +152,8 @@ class GestureEngine {
         }
 
         return when (actionMasked) {
-            ACTION_MOVE -> handleMove(x, y, density, config)
-            ACTION_UP -> handleUp(config, downTimeMs, eventTimeMs, density)
+            ACTION_MOVE -> handleMove(x, y, screenWidthPx, density, config)
+            ACTION_UP -> handleUp(config, screenWidthPx, downTimeMs, eventTimeMs, density)
             else -> GestureEvent.None
         }
     }
@@ -160,8 +171,8 @@ class GestureEngine {
         if (!config.masterEnabled) return GestureEvent.None
         if (isLandscape && config.disableInLandscape) return GestureEvent.None
 
-        val leftHit = isPointInHandle(x, y, EdgeSide.LEFT, screenWidthPx, screenHeightPx, density, config)
-        val rightHit = isPointInHandle(x, y, EdgeSide.RIGHT, screenWidthPx, screenHeightPx, density, config)
+        val leftHit = EdgeHitTest.isPointInHandle(EdgeSide.LEFT, x, y, screenWidthPx, screenHeightPx, density, config)
+        val rightHit = EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, x, y, screenWidthPx, screenHeightPx, density, config)
         val side = when {
             leftHit -> EdgeSide.LEFT
             rightHit -> EdgeSide.RIGHT
@@ -175,6 +186,7 @@ class GestureEngine {
         peakEffectiveOffset = 0f
         lastEffectiveOffset = 0f
         currentDirection = GestureDirection.STRAIGHT
+        swipeLength = SwipeLength.SHORT
         armed = false
         return GestureEvent.None
     }
@@ -182,6 +194,7 @@ class GestureEngine {
     private fun handleMove(
         x: Float,
         y: Float,
+        screenWidthPx: Int,
         density: Float,
         config: EdgeConfig,
     ): GestureEvent {
@@ -205,8 +218,9 @@ class GestureEngine {
             val minInwardPx = MIN_ACTIVATE_INWARD_DX_DP * density
             val minDistPx = MIN_ACTIVATE_DIST_DP * density
             val minDiagDxPx = MIN_ACTIVATE_DIAG_DX_DP * density
+            val maxSwipeAngleDeg = maxOf(MAX_SWIPE_ANGLE_DEG, (config.diagonalAngleDeg + 18f).coerceAtMost(82f))
             val canActivate = (inwardDx >= minInwardPx || (dist >= minDistPx && inwardDx >= minDiagDxPx)) &&
-                abs(angleDeg) <= MAX_SWIPE_ANGLE_DEG
+                abs(angleDeg) <= maxSwipeAngleDeg
 
             if (canActivate) {
                 state = State.ACTIVE
@@ -214,7 +228,7 @@ class GestureEngine {
                 lastEffectiveOffset = effOffset
                 peakEffectiveOffset = effOffset
                 currentDirection = classifyDirection(angleDeg, dy, density, config.diagonalAngleDeg, previous = null)
-                val triggerPx = config.triggerDistanceDp * density
+                val triggerPx = screenWidthPx * (config.triggerDistancePercent / 100f)
                 val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
                 val handle = config.handleFor(activeSide)
                 val action = handle.actionFor(currentDirection)
@@ -243,14 +257,32 @@ class GestureEngine {
             peakEffectiveOffset = effOffset
         }
 
-        val triggerPx = config.triggerDistanceDp * density
+        val triggerPx = screenWidthPx * (config.triggerDistancePercent / 100f)
         val wasArmed = armed
         armed = effOffset > triggerPx
         val justArmed = !wasArmed && armed
         val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
         val handle = config.handleFor(activeSide)
-        val action = handle.actionFor(currentDirection)
-        val appPackage = handle.appPackageFor(currentDirection)
+
+        val longCandidate = config.longSwipeEnabled && handle.hasLongActionFor(currentDirection)
+        val effectiveLongPct = maxOf(
+            config.longSwipeDistancePercent,
+            config.triggerDistancePercent + MIN_LONG_GAP_PERCENT,
+        )
+        val longEnterPx = screenWidthPx * (effectiveLongPct / 100f)
+        val longExitPx = screenWidthPx * (
+            (effectiveLongPct - LONG_HYSTERESIS_PERCENT).coerceAtLeast(config.triggerDistancePercent + 2f) / 100f
+            )
+        val prevLength = swipeLength
+        swipeLength = when {
+            !armed || !longCandidate -> SwipeLength.SHORT
+            prevLength == SwipeLength.LONG -> if (effOffset >= longExitPx) SwipeLength.LONG else SwipeLength.SHORT
+            else -> if (effOffset >= longEnterPx) SwipeLength.LONG else SwipeLength.SHORT
+        }
+        val justEnteredLong = prevLength != SwipeLength.LONG && swipeLength == SwipeLength.LONG
+
+        val action = handle.actionFor(currentDirection, swipeLength)
+        val appPackage = handle.appPackageFor(currentDirection, swipeLength)
 
         return GestureEvent.Update(
             side = activeSide,
@@ -262,11 +294,14 @@ class GestureEngine {
             armed = armed,
             justArmed = justArmed,
             appPackage = appPackage,
+            swipeLength = swipeLength,
+            justEnteredLong = justEnteredLong,
         )
     }
 
     private fun handleUp(
         config: EdgeConfig,
+        screenWidthPx: Int,
         downTimeMs: Long,
         eventTimeMs: Long,
         density: Float,
@@ -274,20 +309,32 @@ class GestureEngine {
         val wasActive = state == State.ACTIVE
         val elapsedMs = if (eventTimeMs > downTimeMs) eventTimeMs - downTimeMs else 0L
         val isRetreating = (peakEffectiveOffset - lastEffectiveOffset) >= RETREAT_GUARD_DP * density
+        val triggerPx = screenWidthPx * (config.triggerDistancePercent / 100f)
+        val minFlickPx = maxOf(FAST_FLICK_MIN_OFFSET_DP * density, triggerPx * FAST_FLICK_TRIGGER_RATIO)
+        val speedDpPerMs = if (elapsedMs > 0L && density > 0f) {
+            (lastEffectiveOffset / density) / elapsedMs.toFloat()
+        } else {
+            0f
+        }
         val fastFlick = elapsedMs > 0L &&
             !isRetreating &&
-            lastEffectiveOffset >= FAST_FLICK_MIN_OFFSET_DP * density &&
-            (lastEffectiveOffset / elapsedMs.toFloat()) > FAST_FLICK_SPEED_PX_PER_MS
+            lastEffectiveOffset >= minFlickPx &&
+            speedDpPerMs > FAST_FLICK_SPEED_DP_PER_MS
 
         val shouldCommit = wasActive && (armed || fastFlick)
         val side = activeSide
         val dir = currentDirection
         val handle = config.handleFor(side)
-        val action = handle.actionFor(dir)
-        val appPackage = handle.appPackageFor(dir)
+        val resolvedLength = if (armed && config.longSwipeEnabled && handle.hasLongActionFor(dir)) {
+            swipeLength
+        } else {
+            SwipeLength.SHORT
+        }
+        val action = handle.actionFor(dir, resolvedLength)
+        val appPackage = handle.appPackageFor(dir, resolvedLength)
         reset()
         return when {
-            shouldCommit -> GestureEvent.Commit(side, dir, action, appPackage)
+            shouldCommit -> GestureEvent.Commit(side, dir, action, appPackage, resolvedLength)
             wasActive -> GestureEvent.Cancel
             else -> GestureEvent.None
         }
@@ -328,27 +375,5 @@ class GestureEngine {
                 else -> GestureDirection.STRAIGHT
             }
         }
-    }
-
-    @Suppress("NOTHING_TO_INLINE")
-    private inline fun isPointInHandle(
-        x: Float,
-        y: Float,
-        side: EdgeSide,
-        screenWidthPx: Int,
-        screenHeightPx: Int,
-        density: Float,
-        config: EdgeConfig,
-    ): Boolean {
-        val handle = config.handleFor(side)
-        if (!handle.enabled) return false
-        val widthPx = handle.widthDp * density
-        val xMatch = when (side) {
-            EdgeSide.LEFT -> x in 0f..widthPx
-            EdgeSide.RIGHT -> x in (screenWidthPx - widthPx)..screenWidthPx.toFloat()
-        }
-        if (!xMatch) return false
-        val (top, bottom) = handle.computeVerticalBoundsPx(screenHeightPx)
-        return y in top..bottom
     }
 }

@@ -1,0 +1,583 @@
+package com.ziadzero.hyperedge.xposed.systemui
+
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import android.database.ContentObserver
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.Region
+import android.os.Binder
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Parcel
+import android.provider.Settings
+import android.view.Display
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.gesture.StubRegionCalculator
+import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
+import com.ziadzero.hyperedge.core.model.EdgeAction
+import com.ziadzero.hyperedge.core.model.EdgeSide
+import com.ziadzero.hyperedge.xposed.ConfigBridge
+import com.ziadzero.hyperedge.xposed.EdgeLog
+import com.ziadzero.hyperedge.xposed.Reflect
+import com.ziadzero.hyperedge.xposed.SystemHapticFeedback
+import com.ziadzero.hyperedge.xposed.host.EdgeGestureSessionController
+import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
+
+/**
+ * Native edge gesture host inside `com.android.systemui` for **HyperOS 4+** (Android 17+), where
+ * `com.miui.home` is pure Rust/Flutter with no Java DEX.
+ *
+ * Uses authentic `TYPE_DISPLAY_OVERLAY` (`type = 2026`, `layer = 291000`, falling back to
+ * `TYPE_MAGNIFICATION_OVERLAY` `type = 2027`) windows titled `"GestureStubLeft"` /
+ * `"GestureStubRight"` with `PRIVATE_FLAG_TRUSTED_OVERLAY`, dynamic `TouchableRegion`,
+ * `ISystemGestureExclusionListener`, and `MiuiInputManager.requestRedirect()`—sitting natively
+ * ABOVE Rust `com.miui.home`'s `type = 2027` (`layer = 281000`) stubs while preserving stock edge
+ * behavior outside the configured handle bounds.
+ */
+internal object SystemUiGestureStubHost {
+
+    private const val TYPE_DISPLAY_OVERLAY = 2026
+    private const val TYPE_MAGNIFICATION_OVERLAY = 2027
+    private const val PRIVATE_FLAG_NO_MOVE_ANIMATION = 0x00000040
+    private const val PRIVATE_FLAG_TRUSTED_OVERLAY = 0x20000000
+    private const val TOUCHABLE_INSETS_REGION = 3
+    private const val STATIONARY_HOLD_REDIRECT_MS = 200L
+    private const val EXCLUSION_DESCRIPTOR = "android.view.ISystemGestureExclusionListener"
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val started = AtomicBoolean(false)
+    private val loggedFirstTouch = AtomicBoolean(false)
+    private val exclusionLock = Any()
+
+    @Volatile private var appContextRef: Context? = null
+    @Volatile private var windowManager: WindowManager? = null
+    @Volatile private var keyguardManager: KeyguardManager? = null
+    @Volatile private var leftView: EdgeStubWindowView? = null
+    @Volatile private var rightView: EdgeStubWindowView? = null
+    @Volatile private var exclusionProxy: Any? = null
+    @Volatile private var systemStateReceiver: BroadcastReceiver? = null
+    @Volatile private var navObserver: ContentObserver? = null
+
+    private val restrictedExclusion = Region()
+    private val unrestrictedExclusion = Region()
+
+    private val session = EdgeGestureSessionController(
+        stationaryHoldRedirectMs = STATIONARY_HOLD_REDIRECT_MS,
+        redirectOnBareTap = true,
+        callbacks = object : EdgeGestureSessionController.Callbacks {
+            override fun runOnOverlayThread(block: () -> Unit) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    block()
+                } else {
+                    mainHandler.post { EdgeLog.safeRun("SystemUiStubHost.overlay", block) }
+                }
+            }
+
+            override fun postDelayedOnStreamThread(delayMs: Long, task: Runnable) {
+                mainHandler.postDelayed(task, delayMs)
+            }
+
+            override fun removeStreamCallbacks(task: Runnable) {
+                mainHandler.removeCallbacks(task)
+            }
+
+            override fun onRedirect(downEvent: MotionEvent) = requestRedirect(downEvent)
+
+            override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
+                val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
+                HyperActionExecutor.execute(ctx, action, appPackage)
+            }
+
+            override fun onHapticReady(anchorView: View?) {
+                val ctx = appContextRef ?: anchorView?.context ?: return
+                SystemHapticFeedback.performGestureReady(ctx, anchorView)
+            }
+
+            override fun onHapticHandUp() {
+                val ctx = appContextRef ?: return
+                SystemHapticFeedback.performGestureHandUp(ctx)
+            }
+        },
+    )
+
+    fun start(appContext: Context) {
+        if (!started.compareAndSet(false, true)) return
+        val ctx = appContext.applicationContext ?: appContext
+        appContextRef = ctx
+
+        val runStart = Runnable {
+            EdgeLog.safeRun("SystemUiGestureStubHost.start") {
+                val wm = ctx.getSystemService(WindowManager::class.java)
+                if (wm == null) {
+                    started.set(false)
+                    return@safeRun
+                }
+                windowManager = wm
+                keyguardManager = ctx.getSystemService(KeyguardManager::class.java)
+
+                session.attachOverlays(ctx, wm, ConfigBridge.currentConfig, preferDisplayOverlay = true)
+
+                val left = EdgeStubWindowView(ctx, EdgeSide.LEFT)
+                val right = EdgeStubWindowView(ctx, EdgeSide.RIGHT)
+                addStubWindow(wm, left)
+                addStubWindow(wm, right)
+                leftView = left
+                rightView = right
+
+                EdgeLog.safeRun("SystemUiStubHost.exclusionInit") { registerSystemGestureExclusion() }
+                EdgeLog.safeRun("SystemUiStubHost.receiverInit") { registerSystemStateReceiver(ctx) }
+                EdgeLog.safeRun("SystemUiStubHost.navObserverInit") { registerNavObserver(ctx) }
+
+                ConfigBridge.registerListener { newConfig ->
+                    mainHandler.post {
+                        EdgeLog.safeRun("SystemUiStubHost.configUpdate") {
+                            updateActiveUi(newConfig)
+                        }
+                    }
+                }
+                updateActiveUi(ConfigBridge.currentConfig)
+                EdgeLog.i("SystemUI native GestureStub host active for HyperOS 4+")
+            }
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runStart.run()
+        } else {
+            mainHandler.post(runStart)
+        }
+    }
+
+    fun stop() {
+        if (!started.getAndSet(false)) return
+        val teardown = Runnable {
+            EdgeLog.safeRun("SystemUiGestureStubHost.stop") {
+                SystemHapticFeedback.release()
+                unregisterSystemGestureExclusion()
+
+                val ctx = appContextRef
+                if (ctx != null) {
+                    systemStateReceiver?.let { r -> runCatching { ctx.unregisterReceiver(r) } }
+                    navObserver?.let { obs -> runCatching { ctx.contentResolver?.unregisterContentObserver(obs) } }
+                }
+                systemStateReceiver = null
+                navObserver = null
+
+                val wm = windowManager
+                if (wm != null) {
+                    leftView?.detachFromWindowManager(wm)
+                    rightView?.detachFromWindowManager(wm)
+                }
+                session.detachOverlays(wm, Looper.getMainLooper(), mainHandler, timeoutMs = 300L)
+                leftView = null
+                rightView = null
+                windowManager = null
+                keyguardManager = null
+                loggedFirstTouch.set(false)
+                synchronized(exclusionLock) {
+                    restrictedExclusion.setEmpty()
+                    unrestrictedExclusion.setEmpty()
+                }
+            }
+        }
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            teardown.run()
+        } else {
+            val latch = CountDownLatch(1)
+            mainHandler.post {
+                teardown.run()
+                latch.countDown()
+            }
+            runCatching { latch.await(300L, TimeUnit.MILLISECONDS) }
+        }
+    }
+
+    private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
+        val cfg = ConfigBridge.currentConfig
+        val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
+        val usedType = runCatching {
+            wm.addView(view, primaryLp)
+            TYPE_DISPLAY_OVERLAY
+        }.onFailure { err ->
+            EdgeLog.e("addView type=$TYPE_DISPLAY_OVERLAY failed for ${view.side}; falling back to $TYPE_MAGNIFICATION_OVERLAY", err)
+        }.getOrElse {
+            val fallbackLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_MAGNIFICATION_OVERLAY)
+            wm.addView(view, fallbackLp)
+            TYPE_MAGNIFICATION_OVERLAY
+        }
+        EdgeLog.i("Added ${view.side} stub window type=$usedType")
+    }
+
+    private fun buildWindowLayoutParams(
+        side: EdgeSide,
+        config: EdgeConfig,
+        res: android.content.res.Resources,
+        windowType: Int = TYPE_DISPLAY_OVERLAY,
+    ): WindowManager.LayoutParams {
+        val widthPx = computeWindowWidthPx(side, config, res)
+        return WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            windowType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or if (side == EdgeSide.LEFT) Gravity.START else Gravity.END
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            title = if (side == EdgeSide.LEFT) "GestureStubLeft" else "GestureStubRight"
+            runCatching {
+                val cur = Reflect.getIntField(this, "privateFlags")
+                Reflect.setIntField(
+                    this,
+                    "privateFlags",
+                    cur or PRIVATE_FLAG_NO_MOVE_ANIMATION or PRIVATE_FLAG_TRUSTED_OVERLAY,
+                )
+            }
+        }
+    }
+
+    private fun computeWindowWidthPx(
+        side: EdgeSide,
+        config: EdgeConfig,
+        res: android.content.res.Resources,
+    ): Int {
+        val handle = config.handleFor(side)
+        val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val active = !isGuardBlocked(config, isLandscape, side)
+        if (!active) return 1
+        return (handle.widthDp * res.displayMetrics.density).roundToInt().coerceAtLeast(1)
+    }
+
+    private fun isGuardBlocked(config: EdgeConfig, isLandscape: Boolean, side: EdgeSide): Boolean {
+        val ctx = appContextRef ?: return true
+        if (keyguardManager?.isKeyguardLocked == true) return true
+        if (!SystemGestureGuard.isSystemGestureNavEnabled(ctx)) return true
+        return !StubRegionCalculator.isHyperEdgeActiveOnSide(
+            handle = config.handleFor(side),
+            masterEnabled = config.masterEnabled,
+            isLandscape = isLandscape,
+            disableInLandscape = config.disableInLandscape,
+        )
+    }
+
+    private fun isExtraBlocked(): Boolean {
+        val ctx = appContextRef ?: return true
+        if (keyguardManager?.isKeyguardLocked == true) return true
+        return !SystemGestureGuard.isSystemGestureNavEnabled(ctx)
+    }
+
+    private fun updateActiveUi(config: EdgeConfig) {
+        val ctx = appContextRef ?: return
+        val navEnabled = SystemGestureGuard.isSystemGestureNavEnabled(ctx)
+        val unlocked = keyguardManager?.isKeyguardLocked != true
+        session.updatePreview(config, visible = navEnabled && unlocked)
+        refreshStubWindow(leftView, config)
+        refreshStubWindow(rightView, config)
+    }
+
+    private fun refreshStubWindow(view: EdgeStubWindowView?, config: EdgeConfig) {
+        if (view == null || !view.isAttachedToWindow) return
+        val wm = windowManager ?: return
+        val desiredW = computeWindowWidthPx(view.side, config, view.resources)
+        val lp = view.layoutParams as? WindowManager.LayoutParams
+        if (lp != null && lp.width != desiredW) {
+            lp.width = desiredW
+            runCatching { wm.updateViewLayout(view, lp) }
+        } else {
+            view.requestLayout()
+            runCatching { Reflect.callMethod(view, "tryRequestTransparentRegionForParent") }
+        }
+    }
+
+    private fun registerSystemGestureExclusion() {
+        EdgeLog.safeRun("SystemUiStubHost.registerExclusion") {
+            val wmgClass = Reflect.findClass("android.view.WindowManagerGlobal", null) ?: return
+            val iwm = Reflect.callStaticMethod(wmgClass, "getWindowManagerService") ?: return
+            val listenerClass =
+                Reflect.findClass(EXCLUSION_DESCRIPTOR, null) ?: return
+
+            val binder = object : Binder() {
+                override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                    if (code == IBinder.FIRST_CALL_TRANSACTION) {
+                        data.enforceInterface(EXCLUSION_DESCRIPTOR)
+                        val displayId = data.readInt()
+                        val restricted = data.readTypedObject(Region.CREATOR)
+                        val unrestricted = data.readTypedObject(Region.CREATOR)
+                        if (displayId == Display.DEFAULT_DISPLAY) {
+                            synchronized(exclusionLock) {
+                                if (restricted != null) restrictedExclusion.set(restricted)
+                                else restrictedExclusion.setEmpty()
+                                if (unrestricted != null) unrestrictedExclusion.set(unrestricted)
+                                else unrestrictedExclusion.setEmpty()
+                            }
+                            mainHandler.post {
+                                if (started.get()) {
+                                    leftView?.requestLayout()
+                                    rightView?.requestLayout()
+                                }
+                            }
+                        }
+                        return true
+                    }
+                    return super.onTransact(code, data, reply, flags)
+                }
+            }
+
+            val proxy = Proxy.newProxyInstance(
+                listenerClass.classLoader,
+                arrayOf(listenerClass),
+            ) { _, method, _ ->
+                if (method.name == "asBinder") binder else null
+            }
+
+            Reflect.callMethod(
+                iwm,
+                "registerSystemGestureExclusionListener",
+                proxy,
+                Display.DEFAULT_DISPLAY,
+            )
+            exclusionProxy = proxy
+        }
+    }
+
+    private fun unregisterSystemGestureExclusion() {
+        val proxy = exclusionProxy ?: return
+        exclusionProxy = null
+        runCatching {
+            val wmgClass = Reflect.findClass("android.view.WindowManagerGlobal", null) ?: return
+            val iwm = Reflect.callStaticMethod(wmgClass, "getWindowManagerService") ?: return
+            Reflect.callMethod(
+                iwm,
+                "unregisterSystemGestureExclusionListener",
+                proxy,
+                Display.DEFAULT_DISPLAY,
+            )
+        }
+    }
+
+    private fun registerSystemStateReceiver(ctx: Context) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_CONFIGURATION_CHANGED)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == Intent.ACTION_SCREEN_OFF) {
+                    session.abortStream(dismissIndicator = true)
+                }
+                mainHandler.post {
+                    if (started.get()) {
+                        updateActiveUi(ConfigBridge.currentConfig)
+                    }
+                }
+            }
+        }
+        ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+        systemStateReceiver = receiver
+    }
+
+    private fun registerNavObserver(ctx: Context) {
+        EdgeLog.safeRun("SystemUiStubHost.navObserver") {
+            val cr = ctx.contentResolver ?: return
+            val obs = object : ContentObserver(mainHandler) {
+                override fun onChange(selfChange: Boolean) {
+                    updateActiveUi(ConfigBridge.currentConfig)
+                }
+            }
+            cr.registerContentObserver(
+                Settings.Global.getUriFor(SystemGestureGuard.KEY_FORCE_FSG_NAV_BAR),
+                false,
+                obs,
+            )
+            navObserver = obs
+        }
+    }
+
+    private fun requestRedirect(downEvent: MotionEvent) {
+        EdgeLog.safeRun("SystemUiStubHost.requestRedirect") {
+            val miuiInputCls = Reflect.findClass("miui.hardware.input.MiuiInputManager", null) ?: return@safeRun
+            val instance = Reflect.callStaticMethod(miuiInputCls, "getInstance") ?: return@safeRun
+            val ok = runCatching {
+                Reflect.callMethod(instance, "requestRedirect", downEvent)
+            }.isSuccess
+            if (!ok) {
+                val motionId = runCatching { Reflect.getIntField(downEvent, "mId") }.getOrDefault(0)
+                if (motionId != 0) {
+                    Reflect.callMethod(instance, "requestRedirect", motionId)
+                }
+            }
+        }
+    }
+
+    private fun currentScreenSize(view: View): Pair<Int, Int> {
+        val dm = view.resources.displayMetrics
+        val bounds = windowManager?.currentWindowMetrics?.bounds
+        val w = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels
+        val h = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels
+        return w to h
+    }
+
+    private class EdgeStubWindowView(
+        context: Context,
+        val side: EdgeSide,
+    ) : View(context) {
+
+        private var insetsListenerProxy: Any? = null
+        private val tempExclusion = Region()
+        private val tempHandleRect = Rect()
+        private val screenLoc = IntArray(2)
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            attachInsetsListener()
+        }
+
+        fun detachFromWindowManager(wm: WindowManager) {
+            detachInsetsListener()
+            runCatching { wm.removeViewImmediate(this) }
+        }
+
+        private fun attachInsetsListener() {
+            if (insetsListenerProxy != null) return
+            EdgeLog.safeRun("EdgeStubWindowView.attachInsets") {
+                val cls = Reflect.findClass(
+                    "android.view.ViewTreeObserver\$OnComputeInternalInsetsListener",
+                    null,
+                ) ?: return@safeRun
+                val proxy = Proxy.newProxyInstance(cls.classLoader, arrayOf(cls)) { _, method, args ->
+                    if (method.name == "onComputeInternalInsets" && args != null && args.isNotEmpty()) {
+                        args[0]?.let { updateInternalInsets(it) }
+                    }
+                    null
+                }
+                Reflect.callMethod(viewTreeObserver, "addOnComputeInternalInsetsListener", proxy)
+                insetsListenerProxy = proxy
+            }
+        }
+
+        private fun detachInsetsListener() {
+            val proxy = insetsListenerProxy ?: return
+            insetsListenerProxy = null
+            runCatching {
+                if (viewTreeObserver.isAlive) {
+                    Reflect.callMethod(viewTreeObserver, "removeOnComputeInternalInsetsListener", proxy)
+                }
+            }
+        }
+
+        private fun updateInternalInsets(insetsInfo: Any) {
+            EdgeLog.safeRun("EdgeStubWindowView.computeInsets") {
+                Reflect.callMethod(insetsInfo, "setTouchableInsets", TOUCHABLE_INSETS_REGION)
+                val touchableRegion =
+                    Reflect.getObjectField(insetsInfo, "touchableRegion") as? Region ?: return@safeRun
+
+                val config = ConfigBridge.currentConfig
+                val res = resources
+                val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
+                    touchableRegion.setEmpty()
+                    return@safeRun
+                }
+
+                val (screenW, screenH) = currentScreenSize(this)
+                if (screenH <= 0) {
+                    touchableRegion.setEmpty()
+                    return@safeRun
+                }
+
+                val handle = config.handleFor(side)
+                val (topF, bottomF) = handle.computeVerticalBoundsPx(screenH)
+                val hT = topF.roundToInt().coerceIn(0, screenH)
+                val hB = bottomF.roundToInt().coerceIn(hT, screenH)
+                val handleW = (handle.widthDp * res.displayMetrics.density).roundToInt()
+                    .coerceIn(1, width)
+
+                if (hB <= hT) {
+                    touchableRegion.setEmpty()
+                    return@safeRun
+                }
+
+                if (side == EdgeSide.LEFT) {
+                    tempHandleRect.set(0, hT, handleW, hB)
+                } else {
+                    tempHandleRect.set((width - handleW).coerceAtLeast(0), hT, width, hB)
+                }
+                touchableRegion.set(tempHandleRect)
+
+                getLocationOnScreen(screenLoc)
+                val offsetX = if (screenLoc[0] == 0 && side == EdgeSide.RIGHT) {
+                    screenW - width
+                } else {
+                    screenLoc[0]
+                }
+                val offsetY = screenLoc[1]
+
+                synchronized(exclusionLock) {
+                    tempExclusion.set(restrictedExclusion)
+                }
+                if (!tempExclusion.isEmpty) {
+                    tempExclusion.translate(-offsetX, -offsetY)
+                    touchableRegion.op(tempExclusion, Region.Op.DIFFERENCE)
+                }
+            }
+        }
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            val action = event.actionMasked
+            val (screenW, screenH) = currentScreenSize(this)
+            val res = resources
+            val density = res.displayMetrics.density
+            val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val config = ConfigBridge.currentConfig
+
+            return when (action) {
+                MotionEvent.ACTION_DOWN -> {
+                    val accepted = session.onActionDown(
+                        event = event,
+                        side = side,
+                        screenW = screenW,
+                        screenH = screenH,
+                        density = density,
+                        isLandscape = isLandscape,
+                        config = config,
+                        anchorView = this,
+                        extraBlocked = isExtraBlocked(),
+                    )
+                    if (loggedFirstTouch.compareAndSet(false, true)) {
+                        EdgeLog.i("SystemUI stub received first touch on $side (accepted=$accepted)")
+                    }
+                    if (!accepted) {
+                        requestRedirect(event)
+                    }
+                    true
+                }
+
+                MotionEvent.ACTION_MOVE ->
+                    session.onActionMove(event, screenW, screenH, density, isLandscape, config)
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    session.onActionUpOrCancel(event, screenW, screenH, density, isLandscape, config)
+
+                else -> false
+            }
+        }
+    }
+}

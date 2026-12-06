@@ -13,6 +13,14 @@ internal object EdgeLog {
         xposed = iface
     }
 
+    fun i(msg: String) {
+        val xp = xposed
+        if (xp != null) {
+            runCatching { xp.log(Log.INFO, TAG, msg) }
+        }
+        Log.i(TAG, msg)
+    }
+
     fun d(msg: String) {
         val xp = xposed
         if (xp != null) {
@@ -26,15 +34,13 @@ internal object EdgeLog {
     fun e(msg: String, t: Throwable? = null) {
         val xp = xposed
         if (xp != null) {
-            val result = if (t != null) {
+            if (t != null) {
                 runCatching { xp.log(Log.ERROR, TAG, msg, t) }
             } else {
                 runCatching { xp.log(Log.ERROR, TAG, msg) }
             }
-            result.onFailure { Log.e(TAG, msg, t) }
-        } else {
-            Log.e(TAG, msg, t)
         }
+        Log.e(TAG, msg, t)
     }
 
     inline fun safeRun(tag: String, block: () -> Unit) {

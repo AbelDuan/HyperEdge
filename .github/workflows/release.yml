@@ -138,7 +138,7 @@ jobs:
               echo "## HyperEdge v${VER}"
             fi
             echo ""
-            echo "3-direction edge swipe gestures integrated natively into HyperOS's GestureStubView with native bezel visuals and zero system_server hooks."
+            echo "3-direction Short & Long edge swipe gestures integrated natively into HyperOS with native bezel visuals, authentic HyperOS haptics, and zero system_server hooks."
             echo ""
             if [ -n "$PREV_TAG" ]; then
               echo "### Changes"

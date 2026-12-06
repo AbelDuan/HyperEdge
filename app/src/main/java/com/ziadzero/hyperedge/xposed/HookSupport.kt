@@ -34,9 +34,12 @@ internal class HookRegistry(
         hooker: XposedInterface.Hooker,
     ): XposedInterface.HookHandle? {
         val old = oldById.remove(id)
-        if (old != null && old.executable == executable) {
-            val replaced = runCatching { old.replaceHook(hooker) }.getOrNull()
-            if (replaced != null) return replaced
+        if (old != null) {
+            if (old.executable == executable) {
+                val replaced = runCatching { old.replaceHook(hooker) }.getOrNull()
+                if (replaced != null) return replaced
+            }
+            runCatching { old.unhook() }
         }
         return runCatching {
             xposed.hook(executable)

@@ -19,7 +19,7 @@ class HyperEdgeModule : XposedModule() {
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         EdgeLog.attach(this)
         ConfigBridge.attach(this)
-        EdgeLog.d("Loaded HyperEdge on ${frameworkName} (API ${apiVersion}) in ${param.processName}")
+        EdgeLog.i("Loaded HyperEdge on ${frameworkName} (API ${apiVersion}) in ${param.processName}")
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
@@ -30,6 +30,7 @@ class HyperEdgeModule : XposedModule() {
         val cl = param.classLoader
         targetPackage = pkg
         targetClassLoader = cl
+        EdgeLog.i("onPackageReady for $pkg")
 
         val registry = HookRegistry(this)
         installGateHook(registry, pkg, cl)
@@ -103,12 +104,12 @@ class HyperEdgeModule : XposedModule() {
                         when (pkg) {
                             PKG_SYSTEMUI -> {
                                 hooksInstalled = true
-                                EdgeLog.d("Hooking SystemUI")
+                                EdgeLog.i("Hooking SystemUI")
                                 SystemUiHook.init(hookReg, cl, app)
                             }
                             PKG_MIUI_HOME, PKG_POCO_LAUNCHER -> {
                                 hooksInstalled = true
-                                EdgeLog.d("Hooking Launcher $pkg")
+                                EdgeLog.i("Hooking Launcher $pkg")
                                 LauncherGestureStubHook.init(hookReg, cl)
                                 LauncherRecentsFixHook.init(hookReg, cl)
                             }
