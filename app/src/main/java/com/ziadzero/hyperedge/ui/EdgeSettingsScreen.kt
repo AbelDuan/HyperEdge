@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -43,70 +44,173 @@ import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.EdgeConfig
 import com.ziadzero.hyperedge.core.config.HandleConfig
+import com.ziadzero.hyperedge.core.health.HealthInputs
+import com.ziadzero.hyperedge.core.health.ModuleHealthStatus
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
 import com.ziadzero.hyperedge.core.model.SwipeLength
+import com.ziadzero.hyperedge.core.update.UpdateReleaseInfo
+import com.ziadzero.hyperedge.service.GitHubUpdateChecker
 import com.ziadzero.hyperedge.ui.components.ActionPickerSheet
 import com.ziadzero.hyperedge.ui.components.AppPickerSheet
 import com.ziadzero.hyperedge.ui.components.EdgePreviewOverlay
-import com.ziadzero.hyperedge.ui.components.GesturesDisabledBanner
+import com.ziadzero.hyperedge.ui.components.HealthStatusBanner
 import com.ziadzero.hyperedge.ui.components.HyperDivider
 import com.ziadzero.hyperedge.ui.components.HyperExpandableSection
 import com.ziadzero.hyperedge.ui.components.HyperIcons
 import com.ziadzero.hyperedge.ui.components.HyperSideSwitcher
 import com.ziadzero.hyperedge.ui.components.HyperSliderRow
 import com.ziadzero.hyperedge.ui.components.HyperToggleRow
-import com.ziadzero.hyperedge.ui.components.InactiveModuleBanner
 import com.ziadzero.hyperedge.ui.components.InteractivePhonePreview
 import com.ziadzero.hyperedge.ui.components.MasterControlCard
+import com.ziadzero.hyperedge.ui.components.PerAppRulesCard
 import com.ziadzero.hyperedge.ui.components.PreviewOverlayMode
 import com.ziadzero.hyperedge.ui.components.SettingsHeaderBar
+import com.ziadzero.hyperedge.ui.components.UpdateAvailableBanner
 import kotlin.math.roundToInt
+
+private enum class ScreenPage {
+    MAIN,
+    INFO,
+    DIAGNOSTICS,
+    PER_APP_RULES,
+    APP_RULE_EDITOR,
+}
 
 @Composable
 fun EdgeSettingsScreen(
     config: EdgeConfig,
-    isModuleActive: Boolean,
-    frameworkInfo: String?,
-    isSystemGestureNavEnabled: Boolean,
+    healthInputs: HealthInputs,
+    healthStatus: ModuleHealthStatus,
+    hasIpcSecret: Boolean,
+    updateState: GitHubUpdateChecker.UpdateState,
+    autoUpdateEnabled: Boolean,
+    includeBetaUpdates: Boolean,
     onConfigChange: (EdgeConfig) -> Unit,
     onResetDefaults: () -> Unit,
     onRestartSystemUiAndLauncher: () -> Unit,
+    onHotReloadTargets: () -> Unit,
+    onRequestScope: (List<String>) -> Unit,
+    onOpenNavSettings: () -> Unit,
+    onRefreshDiagnostics: () -> Unit,
+    onCopyDiagnosticReport: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenReleaseUrl: (String) -> Unit,
+    onSkipUpdateVersion: (String) -> Unit,
+    onToggleAutoUpdate: (Boolean) -> Unit,
+    onToggleBetaUpdates: (Boolean) -> Unit,
 ) {
-    var showInfo by remember { mutableStateOf(false) }
+    var currentPage by remember { mutableStateOf(ScreenPage.MAIN) }
+    var diagnosticsReturnTo by remember { mutableStateOf(ScreenPage.MAIN) }
+    var editingAppTarget by remember { mutableStateOf<AppRuleTarget?>(null) }
     var showRestartDialog by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+    var inspectingUpdate by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
 
-    BackHandler(enabled = showInfo) {
-        showInfo = false
+    BackHandler(enabled = currentPage != ScreenPage.MAIN) {
+        currentPage = when (currentPage) {
+            ScreenPage.APP_RULE_EDITOR -> ScreenPage.PER_APP_RULES
+            ScreenPage.PER_APP_RULES -> ScreenPage.MAIN
+            ScreenPage.DIAGNOSTICS -> diagnosticsReturnTo
+            ScreenPage.INFO -> ScreenPage.MAIN
+            ScreenPage.MAIN -> ScreenPage.MAIN
+        }
     }
 
     AnimatedContent(
-        targetState = showInfo,
+        targetState = currentPage,
         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-        label = "mainInfoNav",
-    ) { infoVisible ->
-        if (infoVisible) {
-            InfoScreen(
-                isModuleActive = isModuleActive,
-                frameworkInfo = frameworkInfo,
-                onBack = { showInfo = false },
+        label = "screenNav",
+    ) { page ->
+        when (page) {
+            ScreenPage.INFO -> InfoScreen(
+                isModuleActive = healthInputs.serviceConnected,
+                frameworkInfo = if (healthInputs.serviceConnected && !healthInputs.frameworkName.isNullOrBlank()) {
+                    "${healthInputs.frameworkName} · API ${healthInputs.apiVersion}"
+                } else {
+                    null
+                },
+                healthStatus = healthStatus,
+                updateState = updateState,
+                autoUpdateEnabled = autoUpdateEnabled,
+                includeBetaUpdates = includeBetaUpdates,
+                onBack = { currentPage = ScreenPage.MAIN },
+                onOpenDiagnostics = {
+                    onRefreshDiagnostics()
+                    diagnosticsReturnTo = ScreenPage.INFO
+                    currentPage = ScreenPage.DIAGNOSTICS
+                },
+                onCheckUpdates = onCheckUpdates,
+                onOpenUpdateDetails = { inspectingUpdate = it },
+                onToggleAutoUpdate = onToggleAutoUpdate,
+                onToggleBetaUpdates = onToggleBetaUpdates,
                 onRequestReset = { showResetDialog = true },
             )
-        } else {
-            MainSettingsContent(
+
+            ScreenPage.DIAGNOSTICS -> DiagnosticsScreen(
+                healthInputs = healthInputs,
+                healthStatus = healthStatus,
+                onBack = { currentPage = diagnosticsReturnTo },
+                onRefresh = onRefreshDiagnostics,
+                onCopyReport = onCopyDiagnosticReport,
+                onRequestScope = onRequestScope,
+                onHotReload = onHotReloadTargets,
+                onRestart = onRestartSystemUiAndLauncher,
+                onOpenNavSettings = onOpenNavSettings,
+            )
+
+            ScreenPage.MAIN -> MainSettingsContent(
                 config = config,
-                isModuleActive = isModuleActive,
-                isSystemGestureNavEnabled = isSystemGestureNavEnabled,
+                healthStatus = healthStatus,
+                updateState = updateState,
                 onConfigChange = onConfigChange,
                 onRestartClick = { showRestartDialog = true },
-                onInfoClick = { showInfo = true },
+                onInfoClick = { currentPage = ScreenPage.INFO },
+                onOpenPerAppRules = { currentPage = ScreenPage.PER_APP_RULES },
+                onRequestScope = onRequestScope,
+                onHotReload = onHotReloadTargets,
+                onRestartHosts = onRestartSystemUiAndLauncher,
+                onOpenNavSettings = onOpenNavSettings,
+                onOpenDiagnostics = {
+                    onRefreshDiagnostics()
+                    diagnosticsReturnTo = ScreenPage.MAIN
+                    currentPage = ScreenPage.DIAGNOSTICS
+                },
+                onInspectUpdate = { inspectingUpdate = it },
+                onDismissUpdate = onSkipUpdateVersion,
             )
+
+            ScreenPage.PER_APP_RULES -> PerAppRulesScreen(
+                config = config,
+                onBack = { currentPage = ScreenPage.MAIN },
+                onSelectApp = { target ->
+                    editingAppTarget = target
+                    currentPage = ScreenPage.APP_RULE_EDITOR
+                },
+            )
+
+            ScreenPage.APP_RULE_EDITOR -> {
+                val target = editingAppTarget
+                if (target != null) {
+                    AppRuleEditorScreen(
+                        target = target,
+                        globalConfig = config,
+                        onUpdateRule = { newRule ->
+                            onConfigChange(config.withAppRule(target.packageName, newRule))
+                        },
+                        onBack = { currentPage = ScreenPage.PER_APP_RULES },
+                    )
+                } else {
+                    currentPage = ScreenPage.PER_APP_RULES
+                }
+            }
         }
     }
 
     if (showRestartDialog) {
+        val canRootlessRestart = healthInputs.runningTargets.isNotEmpty() && hasIpcSecret
+        val canHotReload = healthInputs.runningTargets.isNotEmpty()
         AlertDialog(
             onDismissRequest = { showRestartDialog = false },
             shape = RoundedCornerShape(24.dp),
@@ -119,14 +223,31 @@ fun EdgeSettingsScreen(
             },
             text = {
                 Text(
-                    text = stringResource(R.string.restart_ui_body),
+                    text = stringResource(
+                        if (canRootlessRestart) R.string.restart_ui_body_rootless else R.string.restart_ui_body_fallback
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             dismissButton = {
-                TextButton(onClick = { showRestartDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
+                Row {
+                    TextButton(onClick = { showRestartDialog = false }) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    if (canHotReload) {
+                        TextButton(
+                            onClick = {
+                                showRestartDialog = false
+                                onHotReloadTargets()
+                            },
+                        ) {
+                            Text(
+                                text = stringResource(R.string.restart_hot_reload),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -141,6 +262,68 @@ fun EdgeSettingsScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.restart_ui_confirm),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
+        )
+    }
+
+    val releaseToView = inspectingUpdate
+    if (releaseToView != null) {
+        AlertDialog(
+            onDismissRequest = { inspectingUpdate = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = stringResource(R.string.update_dialog_title, releaseToView.version.normalizedTag),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    if (releaseToView.isPrerelease) {
+                        Text(
+                            text = stringResource(R.string.update_dialog_prerelease),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val notes = releaseToView.notes.ifBlank {
+                        stringResource(R.string.update_dialog_no_notes)
+                    }
+                    Text(
+                        text = notes.take(1600),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        inspectingUpdate = null
+                        onSkipUpdateVersion(releaseToView.tagName)
+                    },
+                ) {
+                    Text(stringResource(R.string.update_action_skip))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        inspectingUpdate = null
+                        onOpenReleaseUrl(releaseToView.htmlUrl)
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.update_action_open_github),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -194,11 +377,19 @@ fun EdgeSettingsScreen(
 @Composable
 private fun MainSettingsContent(
     config: EdgeConfig,
-    isModuleActive: Boolean,
-    isSystemGestureNavEnabled: Boolean,
+    healthStatus: ModuleHealthStatus,
+    updateState: GitHubUpdateChecker.UpdateState,
     onConfigChange: (EdgeConfig) -> Unit,
     onRestartClick: () -> Unit,
     onInfoClick: () -> Unit,
+    onOpenPerAppRules: () -> Unit,
+    onRequestScope: (List<String>) -> Unit,
+    onHotReload: () -> Unit,
+    onRestartHosts: () -> Unit,
+    onOpenNavSettings: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onInspectUpdate: (UpdateReleaseInfo) -> Unit,
+    onDismissUpdate: (String) -> Unit,
 ) {
     var selectedSide by remember { mutableStateOf(EdgeSide.RIGHT) }
     var selectedLength by remember { mutableStateOf(SwipeLength.SHORT) }
@@ -237,25 +428,41 @@ private fun MainSettingsContent(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             SettingsHeaderBar(
-                isModuleActive = isModuleActive,
+                healthStatus = healthStatus,
                 onRestartClick = onRestartClick,
                 onInfoClick = onInfoClick,
             )
 
             AnimatedVisibility(
-                visible = !isModuleActive,
+                visible = healthStatus !is ModuleHealthStatus.Healthy,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                InactiveModuleBanner()
+                HealthStatusBanner(
+                    status = healthStatus,
+                    onRequestScope = onRequestScope,
+                    onHotReload = onHotReload,
+                    onRestart = onRestartHosts,
+                    onOpenNavSettings = onOpenNavSettings,
+                    onOpenDiagnostics = onOpenDiagnostics,
+                )
             }
 
+            val availableUpdate = (updateState as? GitHubUpdateChecker.UpdateState.UpdateAvailable)
+                ?.takeIf { !it.isSkipped }
+                ?.release
             AnimatedVisibility(
-                visible = !isSystemGestureNavEnabled,
+                visible = availableUpdate != null,
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically(),
             ) {
-                GesturesDisabledBanner()
+                if (availableUpdate != null) {
+                    UpdateAvailableBanner(
+                        release = availableUpdate,
+                        onOpenDetails = { onInspectUpdate(availableUpdate) },
+                        onDismiss = { onDismissUpdate(availableUpdate.tagName) },
+                    )
+                }
             }
 
             MasterControlCard(
@@ -437,6 +644,12 @@ private fun MainSettingsContent(
                     onCheckedChange = { onConfigChange(config.copy(showActionBadge = it)) },
                 )
             }
+
+            PerAppRulesCard(
+                configuredCount = config.appRules.size,
+                enabled = config.masterEnabled,
+                onClick = onOpenPerAppRules,
+            )
 
             Spacer(Modifier.height(14.dp))
         }

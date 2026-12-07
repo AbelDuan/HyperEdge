@@ -1,0 +1,467 @@
+package com.ziadzero.hyperedge.ui
+
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import com.ziadzero.hyperedge.R
+import com.ziadzero.hyperedge.core.config.AppRule
+import com.ziadzero.hyperedge.core.config.AppRuleMode
+import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.config.EdgePrefs
+import com.ziadzero.hyperedge.ui.components.HyperIconBadge
+import com.ziadzero.hyperedge.ui.components.HyperIcons
+import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class AppRuleTarget(
+    val packageName: String,
+    val label: String,
+    val icon: ImageBitmap?,
+    val isGame: Boolean,
+)
+
+private enum class AppFilterTab {
+    ALL,
+    GAMES,
+    CONFIGURED,
+}
+
+@Composable
+fun PerAppRulesScreen(
+    config: EdgeConfig,
+    onBack: () -> Unit,
+    onSelectApp: (AppRuleTarget) -> Unit,
+) {
+    val context = LocalContext.current
+    val hyper = LocalHyperColors.current
+    val primary = MaterialTheme.colorScheme.primary
+
+    var query by remember { mutableStateOf("") }
+    var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
+    var apps by remember { mutableStateOf<List<AppRuleTarget>?>(null) }
+
+    LaunchedEffect(config.appRules.keys.toSet()) {
+        val loaded = withContext(Dispatchers.IO) {
+            val pm = context.packageManager
+            val seen = HashSet<String>()
+            val result = ArrayList<AppRuleTarget>()
+
+            val queries = listOf(
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            )
+            for (intent in queries) {
+                val resolved = pm.queryIntentActivities(intent, 0)
+                for (ri in resolved) {
+                    val ai = ri.activityInfo?.applicationInfo ?: continue
+                    val pkg = ai.packageName ?: continue
+                    if (pkg == EdgePrefs.MODULE_PACKAGE || !seen.add(pkg)) continue
+                    val label = ri.loadLabel(pm).toString().ifBlank { pkg }
+                    val bmp = runCatching {
+                        ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap()
+                    }.getOrNull()
+                    result.add(
+                        AppRuleTarget(
+                            packageName = pkg,
+                            label = label,
+                            icon = bmp,
+                            isGame = isGameAppInfo(ai),
+                        )
+                    )
+                }
+            }
+
+            // Ensure any pre-existing configured rule remains visible even if hidden from queries.
+            for (pkg in config.appRules.keys) {
+                if (!seen.add(pkg)) continue
+                val ai = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+                val label = ai?.let { pm.getApplicationLabel(it).toString().ifBlank { pkg } } ?: pkg
+                val bmp = ai?.let {
+                    runCatching { pm.getApplicationIcon(it).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+                }
+                result.add(
+                    AppRuleTarget(
+                        packageName = pkg,
+                        label = label,
+                        icon = bmp,
+                        isGame = ai != null && isGameAppInfo(ai),
+                    )
+                )
+            }
+
+            result.sortedBy { it.label.lowercase() }
+        }
+        apps = loaded
+    }
+
+    val filteredApps = remember(apps, query, filterTab, config.appRules) {
+        val list = apps ?: return@remember emptyList()
+        val q = query.trim()
+        list.filter { entry ->
+            val rule = config.appRules[entry.packageName]
+            val passesTab = when (filterTab) {
+                AppFilterTab.ALL -> true
+                AppFilterTab.GAMES -> entry.isGame
+                AppFilterTab.CONFIGURED -> rule != null && !rule.isEffectiveNoOp()
+            }
+            val passesQuery = q.isEmpty() ||
+                entry.label.contains(q, ignoreCase = true) ||
+                entry.packageName.contains(q, ignoreCase = true)
+            passesTab && passesQuery
+        }.sortedWith(
+            compareByDescending<AppRuleTarget> { entry ->
+                val r = config.appRules[entry.packageName]
+                r != null && !r.isEffectiveNoOp()
+            }.thenBy { it.label.lowercase() }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(13.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(0.75.dp, hyper.cardBorder),
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .clickable(onClick = onBack),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = HyperIcons.ArrowBack,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = stringResource(R.string.per_app_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(0.75.dp, hyper.cardBorder),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = HyperIcons.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(10.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.per_app_search),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(primary),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = HyperIcons.Cancel,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clickable { query = "" },
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChipPill(
+                label = stringResource(R.string.per_app_filter_all),
+                selected = filterTab == AppFilterTab.ALL,
+                onClick = { filterTab = AppFilterTab.ALL },
+            )
+            FilterChipPill(
+                label = stringResource(R.string.per_app_filter_games),
+                selected = filterTab == AppFilterTab.GAMES,
+                onClick = { filterTab = AppFilterTab.GAMES },
+            )
+            FilterChipPill(
+                label = stringResource(R.string.per_app_filter_configured, config.appRules.size),
+                selected = filterTab == AppFilterTab.CONFIGURED,
+                onClick = { filterTab = AppFilterTab.CONFIGURED },
+            )
+        }
+
+        if (apps == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(30.dp), color = primary)
+            }
+        } else if (filteredApps.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = stringResource(R.string.per_app_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(filteredApps, key = { it.packageName }) { entry ->
+                    PerAppRow(
+                        entry = entry,
+                        rule = config.appRules[entry.packageName],
+                        onClick = { onSelectApp(entry) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterChipPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val hyper = LocalHyperColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = CircleShape,
+        color = if (selected) primary.copy(alpha = if (hyper.isDark) 0.22f else 0.12f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (selected) 1.dp else 0.75.dp,
+            color = if (selected) primary else hyper.cardBorder,
+        ),
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun PerAppRow(
+    entry: AppRuleTarget,
+    rule: AppRule?,
+    onClick: () -> Unit,
+) {
+    val hyper = LocalHyperColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    val errorColor = MaterialTheme.colorScheme.error
+
+    val statusText: String
+    val statusColor: Color
+    val statusBg: Color
+    when {
+        rule?.mode == AppRuleMode.DISABLE -> {
+            statusText = stringResource(R.string.per_app_status_disabled)
+            statusColor = errorColor
+            statusBg = errorColor.copy(alpha = if (hyper.isDark) 0.18f else 0.10f)
+        }
+        rule?.mode == AppRuleMode.CUSTOM && !rule.isEffectiveNoOp() -> {
+            statusText = stringResource(R.string.per_app_status_custom, rule.totalOverrideCount())
+            statusColor = primary
+            statusBg = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f)
+        }
+        else -> {
+            statusText = stringResource(R.string.per_app_status_default)
+            statusColor = MaterialTheme.colorScheme.onSurfaceVariant
+            statusBg = hyper.subtleFill
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, hyper.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (entry.icon != null) {
+                Image(
+                    bitmap = entry.icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp)),
+                )
+            } else {
+                HyperIconBadge(
+                    icon = HyperIcons.Apps,
+                    tint = primary,
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = entry.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (entry.isGame) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF7B61FF).copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.per_app_badge_game),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF7B61FF),
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = entry.packageName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = statusBg,
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun isGameAppInfo(ai: ApplicationInfo): Boolean {
+    return (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
+        ai.category == ApplicationInfo.CATEGORY_GAME
+}

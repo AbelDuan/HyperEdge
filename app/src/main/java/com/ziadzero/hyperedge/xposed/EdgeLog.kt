@@ -1,6 +1,7 @@
 package com.ziadzero.hyperedge.xposed
 
 import android.util.Log
+import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
 import io.github.libxposed.api.XposedInterface
 
 internal object EdgeLog {
@@ -32,6 +33,7 @@ internal object EdgeLog {
     }
 
     fun e(msg: String, t: Throwable? = null) {
+        runCatching { HostDiagnostics.recordError(TAG, msg, t) }
         val xp = xposed
         if (xp != null) {
             if (t != null) {

@@ -40,17 +40,30 @@ import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.BuildConfig
 import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.gesture.HyperOsHostMode
+import com.ziadzero.hyperedge.core.health.ModuleHealthStatus
+import com.ziadzero.hyperedge.core.update.UpdateReleaseInfo
+import com.ziadzero.hyperedge.service.GitHubUpdateChecker
 import com.ziadzero.hyperedge.ui.components.HyperDivider
 import com.ziadzero.hyperedge.ui.components.HyperIconBadge
 import com.ziadzero.hyperedge.ui.components.HyperIcons
 import com.ziadzero.hyperedge.ui.components.HyperSection
+import com.ziadzero.hyperedge.ui.components.HyperToggleRow
 import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 
 @Composable
 fun InfoScreen(
     isModuleActive: Boolean,
     frameworkInfo: String?,
+    healthStatus: ModuleHealthStatus,
+    updateState: GitHubUpdateChecker.UpdateState,
+    autoUpdateEnabled: Boolean,
+    includeBetaUpdates: Boolean,
     onBack: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    onCheckUpdates: () -> Unit,
+    onOpenUpdateDetails: (UpdateReleaseInfo) -> Unit,
+    onToggleAutoUpdate: (Boolean) -> Unit,
+    onToggleBetaUpdates: (Boolean) -> Unit,
     onRequestReset: () -> Unit,
 ) {
     val hyper = LocalHyperColors.current
@@ -216,6 +229,115 @@ fun InfoScreen(
                 value = stringResource(
                     if (isSystemUiHost) R.string.info_scopes_val_h4 else R.string.info_scopes_val
                 ),
+            )
+            HyperDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenDiagnostics)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.info_diagnostics),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val isHealthy = healthStatus is ModuleHealthStatus.Healthy
+                    Text(
+                        text = stringResource(
+                            if (isHealthy) R.string.info_diagnostics_healthy else R.string.info_diagnostics_issue
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isHealthy) hyper.success else hyper.warning,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = HyperIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = if (isHealthy) hyper.success else hyper.warning,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        HyperSection(title = stringResource(R.string.info_updates_section)) {
+            val updateSubtitle = when (updateState) {
+                GitHubUpdateChecker.UpdateState.Idle -> stringResource(R.string.info_update_tap)
+                GitHubUpdateChecker.UpdateState.Checking -> stringResource(R.string.info_update_checking)
+                GitHubUpdateChecker.UpdateState.UpToDate ->
+                    stringResource(R.string.info_update_uptodate, BuildConfig.VERSION_NAME)
+                is GitHubUpdateChecker.UpdateState.UpdateAvailable ->
+                    stringResource(R.string.info_update_available, updateState.release.version.normalizedTag)
+                is GitHubUpdateChecker.UpdateState.Error ->
+                    stringResource(R.string.info_update_error, updateState.message)
+            }
+            val updateColor = when (updateState) {
+                is GitHubUpdateChecker.UpdateState.UpdateAvailable -> primary
+                is GitHubUpdateChecker.UpdateState.Error -> hyper.warning
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = updateState !is GitHubUpdateChecker.UpdateState.Checking) {
+                        if (updateState is GitHubUpdateChecker.UpdateState.UpdateAvailable) {
+                            onOpenUpdateDetails(updateState.release)
+                        } else {
+                            onCheckUpdates()
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HyperIconBadge(icon = HyperIcons.SystemUpdate, tint = primary)
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.info_check_updates),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = updateSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = updateColor,
+                        fontWeight = if (updateState is GitHubUpdateChecker.UpdateState.UpdateAvailable) {
+                            FontWeight.SemiBold
+                        } else {
+                            FontWeight.Normal
+                        },
+                    )
+                }
+                Icon(
+                    imageVector = HyperIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            HyperDivider()
+            HyperToggleRow(
+                icon = HyperIcons.RestartSystem,
+                iconTint = hyper.success,
+                title = stringResource(R.string.info_auto_update),
+                subtitle = stringResource(R.string.info_auto_update_sub),
+                checked = autoUpdateEnabled,
+                onCheckedChange = onToggleAutoUpdate,
+            )
+            HyperDivider()
+            HyperToggleRow(
+                icon = HyperIcons.HealthShield,
+                iconTint = Color(0xFF7B61FF),
+                title = stringResource(R.string.info_beta_updates),
+                subtitle = stringResource(R.string.info_beta_updates_sub),
+                checked = includeBetaUpdates,
+                onCheckedChange = onToggleBetaUpdates,
             )
         }
 

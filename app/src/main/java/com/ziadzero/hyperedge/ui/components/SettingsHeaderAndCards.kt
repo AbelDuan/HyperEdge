@@ -53,7 +53,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.health.ModuleHealthStatus
+import com.ziadzero.hyperedge.core.health.ModuleScopePolicy
 import com.ziadzero.hyperedge.core.model.EdgeSide
+import com.ziadzero.hyperedge.core.update.UpdateReleaseInfo
 import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 import kotlin.math.PI
 import kotlin.math.cos
@@ -61,13 +64,19 @@ import kotlin.math.sin
 
 @Composable
 internal fun SettingsHeaderBar(
-    isModuleActive: Boolean,
+    healthStatus: ModuleHealthStatus,
     onRestartClick: () -> Unit,
     onInfoClick: () -> Unit,
 ) {
     val hyper = LocalHyperColors.current
-    val pillBg = if (isModuleActive) hyper.successContainer else hyper.warningContainer
-    val pillFg = if (isModuleActive) hyper.success else hyper.warning
+    val isHealthy = healthStatus is ModuleHealthStatus.Healthy
+    val pillBg = if (isHealthy) hyper.successContainer else hyper.warningContainer
+    val pillFg = if (isHealthy) hyper.success else hyper.warning
+    val pillTextRes = when (healthStatus) {
+        is ModuleHealthStatus.Healthy -> R.string.status_pill_active
+        ModuleHealthStatus.FrameworkNotConnected -> R.string.status_pill_inactive
+        else -> R.string.status_pill_degraded
+    }
 
     Row(
         modifier = Modifier
@@ -101,9 +110,7 @@ internal fun SettingsHeaderBar(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = stringResource(
-                            if (isModuleActive) R.string.status_pill_active else R.string.status_pill_inactive
-                        ),
+                        text = stringResource(pillTextRes),
                         style = MaterialTheme.typography.labelSmall,
                         color = pillFg,
                     )
@@ -154,25 +161,150 @@ private fun HeaderActionButton(
 }
 
 @Composable
-internal fun InactiveModuleBanner() {
+internal fun HealthStatusBanner(
+    status: ModuleHealthStatus,
+    onRequestScope: (List<String>) -> Unit,
+    onHotReload: () -> Unit,
+    onRestart: () -> Unit,
+    onOpenNavSettings: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+    showDiagnosticsFallbackAction: Boolean = true,
+) {
+    val title: String
+    val description: String
+    val actionLabel: String?
+    val onAction: (() -> Unit)?
+
+    when (status) {
+        is ModuleHealthStatus.Healthy -> return
+        ModuleHealthStatus.FrameworkNotConnected -> {
+            title = stringResource(R.string.status_inactive)
+            description = stringResource(R.string.status_inactive_desc)
+            actionLabel = if (showDiagnosticsFallbackAction) stringResource(R.string.health_action_diagnostics) else null
+            onAction = if (showDiagnosticsFallbackAction) onOpenDiagnostics else null
+        }
+        ModuleHealthStatus.SystemGesturesDisabled -> {
+            title = stringResource(R.string.gestures_disabled_title)
+            description = stringResource(R.string.gestures_disabled_desc)
+            actionLabel = stringResource(R.string.health_action_open_settings)
+            onAction = onOpenNavSettings
+        }
+        is ModuleHealthStatus.ScopeIncomplete -> {
+            title = stringResource(R.string.health_scope_incomplete_title)
+            description = stringResource(R.string.health_scope_incomplete_desc, formatTargetPackages(status.missingPackages))
+            actionLabel = stringResource(R.string.health_action_request_scope)
+            onAction = { onRequestScope(status.missingPackages) }
+        }
+        is ModuleHealthStatus.RestartRequired -> {
+            title = stringResource(R.string.health_restart_required_title)
+            description = stringResource(R.string.health_restart_required_desc, formatTargetPackages(status.unloadedPackages))
+            actionLabel = stringResource(R.string.health_action_restart)
+            onAction = onRestart
+        }
+        is ModuleHealthStatus.UpdateReloadRequired -> {
+            title = stringResource(R.string.health_reload_required_title)
+            description = stringResource(R.string.health_reload_required_desc, status.staleProcesses.joinToString())
+            actionLabel = stringResource(R.string.health_action_hot_reload)
+            onAction = onHotReload
+        }
+        is ModuleHealthStatus.HookDegraded -> {
+            title = stringResource(R.string.health_degraded_title)
+            description = status.reasons.firstOrNull().orEmpty()
+            actionLabel = if (showDiagnosticsFallbackAction) stringResource(R.string.health_action_diagnostics) else null
+            onAction = if (showDiagnosticsFallbackAction) onOpenDiagnostics else null
+        }
+    }
+
     StatusWarningBanner(
-        title = stringResource(R.string.status_inactive),
-        description = stringResource(R.string.status_inactive_desc),
+        title = title,
+        description = description,
+        actionLabel = actionLabel,
+        onAction = onAction,
     )
 }
 
 @Composable
-internal fun GesturesDisabledBanner() {
-    StatusWarningBanner(
-        title = stringResource(R.string.gestures_disabled_title),
-        description = stringResource(R.string.gestures_disabled_desc),
-    )
+internal fun UpdateAvailableBanner(
+    release: UpdateReleaseInfo,
+    onOpenDetails: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(onClick = onOpenDetails),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HyperIconBadge(
+                icon = HyperIcons.SystemUpdate,
+                tint = primary,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.update_banner_title, release.version.normalizedTag),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.update_banner_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = primary,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenDetails),
+            ) {
+                Text(
+                    text = stringResource(R.string.update_action_view),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Icon(
+                imageVector = HyperIcons.Cancel,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .size(20.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+            )
+        }
+    }
+}
+
+private fun formatTargetPackages(packages: List<String>): String = packages.joinToString(", ") { pkg ->
+    when (pkg) {
+        ModuleScopePolicy.PKG_SYSTEMUI -> "System UI"
+        ModuleScopePolicy.PKG_MIUI_HOME -> "System Launcher"
+        ModuleScopePolicy.PKG_POCO_LAUNCHER -> "POCO Launcher"
+        else -> pkg
+    }
 }
 
 @Composable
 private fun StatusWarningBanner(
     title: String,
     description: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val hyper = LocalHyperColors.current
     Surface(
@@ -190,7 +322,7 @@ private fun StatusWarningBanner(
                 tint = hyper.warning,
             )
             Spacer(Modifier.width(12.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
@@ -203,6 +335,82 @@ private fun StatusWarningBanner(
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                 )
             }
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = hyper.warning,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onAction),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PerAppRulesCard(
+    configuredCount: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val hyper = LocalHyperColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    val subtitle = if (configuredCount > 0) {
+        stringResource(R.string.per_app_card_desc_count, configuredCount)
+    } else {
+        stringResource(R.string.per_app_card_desc_none)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, hyper.cardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HyperIconBadge(
+                icon = HyperIcons.Apps,
+                tint = if (enabled) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.per_app_card_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (configuredCount > 0 && enabled) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (configuredCount > 0) FontWeight.Medium else FontWeight.Normal,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = HyperIcons.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

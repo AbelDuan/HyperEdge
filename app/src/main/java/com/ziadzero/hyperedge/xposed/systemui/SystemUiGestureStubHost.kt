@@ -22,15 +22,20 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.config.EdgeConfigResolver
+import com.ziadzero.hyperedge.core.config.ResolvedEdgeConfig
 import com.ziadzero.hyperedge.core.gesture.StubRegionCalculator
 import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
+import com.ziadzero.hyperedge.core.health.HostGateState
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.xposed.ConfigBridge
 import com.ziadzero.hyperedge.xposed.EdgeLog
 import com.ziadzero.hyperedge.xposed.Reflect
 import com.ziadzero.hyperedge.xposed.SystemHapticFeedback
+import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
 import com.ziadzero.hyperedge.xposed.host.EdgeGestureSessionController
+import com.ziadzero.hyperedge.xposed.host.ForegroundAppTracker
 import java.lang.reflect.Proxy
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -71,6 +76,12 @@ internal object SystemUiGestureStubHost {
     @Volatile private var exclusionProxy: Any? = null
     @Volatile private var systemStateReceiver: BroadcastReceiver? = null
     @Volatile private var navObserver: ContentObserver? = null
+    @Volatile private var currentForegroundPackage: String? = null
+    @Volatile private var cachedGlobalConfig: EdgeConfig? = null
+    @Volatile private var cachedFgKey: String? = "__unset__"
+    @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
+
+    private var activeStreamConfig: EdgeConfig = EdgeConfig()
 
     private val restrictedExclusion = Region()
     private val unrestrictedExclusion = Region()
@@ -129,7 +140,11 @@ internal object SystemUiGestureStubHost {
                 windowManager = wm
                 keyguardManager = ctx.getSystemService(KeyguardManager::class.java)
 
-                session.attachOverlays(ctx, wm, ConfigBridge.currentConfig, preferDisplayOverlay = true)
+                val initialGlobal = ConfigBridge.currentConfig
+                ForegroundAppTracker.syncEnabled(ctx, initialGlobal.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
+                currentForegroundPackage = ForegroundAppTracker.currentPackage
+                val initialResolved = resolveCurrent(initialGlobal).config
+                session.attachOverlays(ctx, wm, initialResolved, preferDisplayOverlay = true)
 
                 val left = EdgeStubWindowView(ctx, EdgeSide.LEFT)
                 val right = EdgeStubWindowView(ctx, EdgeSide.RIGHT)
@@ -143,13 +158,15 @@ internal object SystemUiGestureStubHost {
                 EdgeLog.safeRun("SystemUiStubHost.navObserverInit") { registerNavObserver(ctx) }
 
                 ConfigBridge.registerListener { newConfig ->
+                    ForegroundAppTracker.syncEnabled(ctx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
+                    currentForegroundPackage = ForegroundAppTracker.currentPackage
                     mainHandler.post {
                         EdgeLog.safeRun("SystemUiStubHost.configUpdate") {
-                            updateActiveUi(newConfig)
+                            updateActiveUi(resolveCurrent(newConfig).config)
                         }
                     }
                 }
-                updateActiveUi(ConfigBridge.currentConfig)
+                updateActiveUi(initialResolved)
                 EdgeLog.i("SystemUI native GestureStub host active for HyperOS 4+")
             }
         }
@@ -165,6 +182,10 @@ internal object SystemUiGestureStubHost {
         if (!started.getAndSet(false)) return
         val teardown = Runnable {
             EdgeLog.safeRun("SystemUiGestureStubHost.stop") {
+                ForegroundAppTracker.stop()
+                currentForegroundPackage = null
+                cachedGlobalConfig = null
+                cachedFgKey = "__unset__"
                 SystemHapticFeedback.release()
                 unregisterSystemGestureExclusion()
 
@@ -181,6 +202,7 @@ internal object SystemUiGestureStubHost {
                     leftView?.detachFromWindowManager(wm)
                     rightView?.detachFromWindowManager(wm)
                 }
+                HostDiagnostics.clearStubAttachments()
                 session.detachOverlays(wm, Looper.getMainLooper(), mainHandler, timeoutMs = 300L)
                 leftView = null
                 rightView = null
@@ -207,18 +229,26 @@ internal object SystemUiGestureStubHost {
     }
 
     private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
-        val cfg = ConfigBridge.currentConfig
+        val cfg = resolveCurrent(ConfigBridge.currentConfig).config
         val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
-        val usedType = runCatching {
+        val primaryResult = runCatching {
             wm.addView(view, primaryLp)
             TYPE_DISPLAY_OVERLAY
         }.onFailure { err ->
-            EdgeLog.e("addView type=$TYPE_DISPLAY_OVERLAY failed for ${view.side}; falling back to $TYPE_MAGNIFICATION_OVERLAY", err)
-        }.getOrElse {
+            val msg = "addView type=$TYPE_DISPLAY_OVERLAY failed for ${view.side} (${err.javaClass.simpleName}); falling back to $TYPE_MAGNIFICATION_OVERLAY"
+            HostDiagnostics.recordEvent("W", "Stub", msg)
+            EdgeLog.i(msg)
+        }
+        val usedType = primaryResult.getOrNull() ?: runCatching {
             val fallbackLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_MAGNIFICATION_OVERLAY)
             wm.addView(view, fallbackLp)
             TYPE_MAGNIFICATION_OVERLAY
-        }
+        }.onFailure { err ->
+            HostDiagnostics.setStubAttachment(view.side, attached = false, winType = 0)
+            HostDiagnostics.setGateState(HostGateState.INIT_FAILED)
+            EdgeLog.e("addView fallback type=$TYPE_MAGNIFICATION_OVERLAY also failed for ${view.side}", err)
+        }.getOrNull() ?: return
+        HostDiagnostics.setStubAttachment(view.side, attached = true, winType = usedType)
         EdgeLog.i("Added ${view.side} stub window type=$usedType")
     }
 
@@ -281,6 +311,29 @@ internal object SystemUiGestureStubHost {
         val ctx = appContextRef ?: return true
         if (keyguardManager?.isKeyguardLocked == true) return true
         return !SystemGestureGuard.isSystemGestureNavEnabled(ctx)
+    }
+
+    private fun handleForegroundPackageChanged(pkg: String?) {
+        currentForegroundPackage = pkg
+        mainHandler.post {
+            if (started.get()) {
+                EdgeLog.safeRun("SystemUiStubHost.fgUpdate") {
+                    updateActiveUi(resolveCurrent(ConfigBridge.currentConfig).config)
+                }
+            }
+        }
+    }
+
+    private fun resolveCurrent(globalConfig: EdgeConfig): ResolvedEdgeConfig {
+        val fg = currentForegroundPackage
+        if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
+            return cachedResolvedConfig
+        }
+        val next = EdgeConfigResolver.resolve(globalConfig, fg)
+        cachedGlobalConfig = globalConfig
+        cachedFgKey = fg
+        cachedResolvedConfig = next
+        return next
     }
 
     private fun updateActiveUi(config: EdgeConfig) {
@@ -385,7 +438,7 @@ internal object SystemUiGestureStubHost {
                 }
                 mainHandler.post {
                     if (started.get()) {
-                        updateActiveUi(ConfigBridge.currentConfig)
+                        updateActiveUi(resolveCurrent(ConfigBridge.currentConfig).config)
                     }
                 }
             }
@@ -399,7 +452,7 @@ internal object SystemUiGestureStubHost {
             val cr = ctx.contentResolver ?: return
             val obs = object : ContentObserver(mainHandler) {
                 override fun onChange(selfChange: Boolean) {
-                    updateActiveUi(ConfigBridge.currentConfig)
+                    updateActiveUi(resolveCurrent(ConfigBridge.currentConfig).config)
                 }
             }
             cr.registerContentObserver(
@@ -489,7 +542,7 @@ internal object SystemUiGestureStubHost {
                 val touchableRegion =
                     Reflect.getObjectField(insetsInfo, "touchableRegion") as? Region ?: return@safeRun
 
-                val config = ConfigBridge.currentConfig
+                val config = resolveCurrent(ConfigBridge.currentConfig).config
                 val res = resources
                 val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
                 if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
@@ -546,10 +599,11 @@ internal object SystemUiGestureStubHost {
             val res = resources
             val density = res.displayMetrics.density
             val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val config = ConfigBridge.currentConfig
 
             return when (action) {
                 MotionEvent.ACTION_DOWN -> {
+                    val effectiveConfig = resolveCurrent(ConfigBridge.currentConfig).config
+                    activeStreamConfig = effectiveConfig
                     val accepted = session.onActionDown(
                         event = event,
                         side = side,
@@ -557,7 +611,7 @@ internal object SystemUiGestureStubHost {
                         screenH = screenH,
                         density = density,
                         isLandscape = isLandscape,
-                        config = config,
+                        config = effectiveConfig,
                         anchorView = this,
                         extraBlocked = isExtraBlocked(),
                     )
@@ -571,10 +625,10 @@ internal object SystemUiGestureStubHost {
                 }
 
                 MotionEvent.ACTION_MOVE ->
-                    session.onActionMove(event, screenW, screenH, density, isLandscape, config)
+                    session.onActionMove(event, screenW, screenH, density, isLandscape, activeStreamConfig)
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    session.onActionUpOrCancel(event, screenW, screenH, density, isLandscape, config)
+                    session.onActionUpOrCancel(event, screenW, screenH, density, isLandscape, activeStreamConfig)
 
                 else -> false
             }

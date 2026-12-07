@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.4.0
+
+### New Features
+- **Per-App Rules (Disable & Smart Inheritance Overrides):**
+  - Event-driven foreground app tracker (`ITaskStackListener` via `ActivityTaskManager`, zero polling, zero user-app hooks, activated only when rules exist and ignores transient `com.android.systemui` shades).
+  - Supports **Disable** mode (yields edge touch windows back to the system/app and hides edge previews automatically) and **Custom** mode with independent Left/Right edge toggles, Landscape overrides (`Inherit` / `Disable` / `Always on`), and partial Short/Long action overrides that inherit everything else from global settings.
+  - Searchable Per-App list with **All / Games / Configured** filters (including Home Screen launchers via manifest `CATEGORY_HOME` query).
+- **Rootless Restart & Live Hot Reload:** Added an authenticated control plane (`hyperedge_control` with a per-install 256-bit `ipc_secret`) allowing `SystemUI` and `Launcher` to restart themselves cleanly without root once hooks are loaded (`su` kept as first-activation fallback), plus 1-tap flicker-free **Hot Reload** (`XposedService.hotReloadModule`).
+- **Actionable Health Checks & Diagnostics Screen:** Replaced silent failures with prioritized status banners (missing scope with 1-tap `requestScope()`, restart needed, stale hooks after update, 3-button nav shortcut, and hook failure summaries) alongside a dedicated **Diagnostics** screen showing live IPC Ping-Pong telemetry, target PIDs, stub attachment/window type (`2026`/`2027`), active foreground package, bounded error history, and **Copy report**.
+- **Check-Only GitHub Update Checker:** Added a lightweight `ETag`-cached update checker (`INTERNET` permission only, no in-app installer) with automatic 12-hour checks, manual check in Info, optional Beta prerelease toggle, version skip, and direct browser link to GitHub Releases.
+
+### Fixes
+- **Fixed System Framework Appearing in Scope:** Switched `META-INF/xposed/module.prop` to `staticScope=true` so LSPosed and Vector lock the scope strictly to `System UI` and `System / POCO Launcher` without listing `System Framework`.
+- **Fixed Silent Hook / Init Failures & Transient Error Banner Noise:** Hook registration and window attachment failures are now captured by `HostDiagnostics` and surfaced in Diagnostics, while transient runtime errors no longer leave healthy status banners stuck in a warning state.
+- **Fixed Custom Per-App Mode Resetting When Empty:** Kept `Custom` rule mode selectable locally inside `AppRuleEditorScreen` until overrides are added, while pruning empty no-op rules cleanly on save.
+
 ## v1.3.0
 
 - **Package ID Migration (`io.github.ziadzero0.hyperedge`):** Changed `applicationId` from `com.ziadzero.hyperedge` to `io.github.ziadzero0.hyperedge` for official LSPosed Modules Repo compatibility. If upgrading from `v1.2.0` or earlier, uninstall the old package first, install `v1.3.0`, and re-enable HyperEdge in LSPosed / Vector.

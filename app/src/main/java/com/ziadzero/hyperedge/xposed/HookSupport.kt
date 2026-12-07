@@ -1,5 +1,6 @@
 package com.ziadzero.hyperedge.xposed
 
+import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Constructor
 import java.lang.reflect.Executable
@@ -37,16 +38,24 @@ internal class HookRegistry(
         if (old != null) {
             if (old.executable == executable) {
                 val replaced = runCatching { old.replaceHook(hooker) }.getOrNull()
-                if (replaced != null) return replaced
+                if (replaced != null) {
+                    HostDiagnostics.recordHookSuccess(id)
+                    return replaced
+                }
             }
             runCatching { old.unhook() }
         }
         return runCatching {
-            xposed.hook(executable)
+            val handle = xposed.hook(executable)
                 .setId(id)
                 .setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
                 .intercept(hooker)
-        }.onFailure { EdgeLog.e("Failed to hook $id ($executable)", it) }.getOrNull()
+            HostDiagnostics.recordHookSuccess(id)
+            handle
+        }.onFailure { err ->
+            HostDiagnostics.recordHookFailure(id, err.message ?: err.javaClass.simpleName)
+            EdgeLog.e("Failed to hook $id ($executable)", err)
+        }.getOrNull()
     }
 
     fun hookAllMethods(
@@ -58,6 +67,10 @@ internal class HookRegistry(
         val methods = clazz.declaredMethods
             .filter { it.name == methodName }
             .sortedBy { it.parameterTypes.joinToString(",") { p -> p.name } }
+        if (methods.isEmpty()) {
+            HostDiagnostics.recordHookFailure(idPrefix, "Method $methodName not found on ${clazz.simpleName}")
+            return
+        }
         methods.forEachIndexed { idx, method ->
             hook("$idPrefix#$idx", method, hooker)
         }
@@ -70,6 +83,10 @@ internal class HookRegistry(
     ) {
         val ctors = clazz.declaredConstructors
             .sortedBy { it.parameterTypes.joinToString(",") { p -> p.name } }
+        if (ctors.isEmpty()) {
+            HostDiagnostics.recordHookFailure(idPrefix, "Constructors not found on ${clazz.simpleName}")
+            return
+        }
         ctors.forEachIndexed { idx, ctor ->
             hook("$idPrefix#$idx", ctor, hooker)
         }

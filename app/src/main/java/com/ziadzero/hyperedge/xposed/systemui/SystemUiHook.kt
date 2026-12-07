@@ -8,16 +8,18 @@ import android.os.Handler
 import android.os.Looper
 import com.ziadzero.hyperedge.core.config.EdgePrefs
 import com.ziadzero.hyperedge.core.gesture.HyperOsHostMode
+import com.ziadzero.hyperedge.core.health.ActiveHostKind
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.xposed.ConfigBridge
 import com.ziadzero.hyperedge.xposed.EdgeLog
 import com.ziadzero.hyperedge.xposed.HookRegistry
+import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * SystemUI entry point: captures SystemUI controller singletons, executes committed [EdgeAction]s
  * across all HyperOS versions (via broadcast from Launcher on HyperOS 1–3), and hosts native
- * `type=2027` gesture stub windows via [SystemUiGestureStubHost] on HyperOS 4+.
+ * `type=2026` (`type=2027` fallback) gesture stub windows via [SystemUiGestureStubHost] on HyperOS 4+.
  */
 internal object SystemUiHook {
 
@@ -83,9 +85,11 @@ internal object SystemUiHook {
                     actionReceiver = receiver
                 }
                 if (HyperOsHostMode.shouldHostInSystemUi(appContext)) {
+                    HostDiagnostics.setHostKind(ActiveHostKind.SYSTEMUI_NATIVE)
                     EdgeLog.i("Host mode: SystemUI (HyperOS 4+)")
                     SystemUiGestureStubHost.start(appContext)
                 } else {
+                    HostDiagnostics.setHostKind(ActiveHostKind.SYSTEMUI_ACTION_ONLY)
                     EdgeLog.i("Host mode: Launcher (SystemUI action receiver active)")
                 }
             }

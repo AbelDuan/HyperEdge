@@ -7,9 +7,25 @@
     <string name="status_inactive">Not active</string>
     <string name="status_pill_active">Active</string>
     <string name="status_pill_inactive">Inactive</string>
+    <string name="status_pill_degraded">Needs attention</string>
     <string name="status_inactive_desc">Enable HyperEdge for SystemUI and Launcher in LSPosed, then restart them.</string>
     <string name="gestures_disabled_title">System gestures are off</string>
     <string name="gestures_disabled_desc">Turn on full-screen gestures in system settings so HyperEdge hooks can load cleanly.</string>
+
+    <string name="health_scope_incomplete_title">Scope incomplete</string>
+    <string name="health_scope_incomplete_desc">Missing required target(s): %1$s</string>
+    <string name="health_restart_required_title">Restart needed</string>
+    <string name="health_restart_required_desc">Module is enabled in scope, but needs a restart for: %1$s</string>
+    <string name="health_reload_required_title">Reload needed after update</string>
+    <string name="health_reload_required_desc">Old hooks are still active in: %1$s</string>
+    <string name="health_degraded_title">Hook issue detected</string>
+    <string name="health_action_request_scope">Request scope</string>
+    <string name="health_action_restart">Restart</string>
+    <string name="health_action_hot_reload">Hot reload</string>
+    <string name="health_action_open_settings">Open settings</string>
+    <string name="health_action_diagnostics">Diagnostics</string>
+    <string name="scope_request_sent">Scope request sent to framework</string>
+    <string name="scope_request_failed">Scope request failed: %1$s</string>
 
     <string name="master_enable">Edge gestures</string>
     <string name="master_state_both">Both edges</string>
@@ -62,11 +78,17 @@
     <string name="cat_media">Media &amp; Sound</string>
     <string name="cat_tools">Tools &amp; Apps</string>
 
-    <string name="restart_ui_cd">Restart SystemUI &amp; Launcher</string>
-    <string name="restart_ui_title">Restart SystemUI &amp; Launcher?</string>
-    <string name="restart_ui_body">Applies module changes right away (requires root).</string>
+    <string name="restart_ui_cd">Apply / Restart SystemUI &amp; Launcher</string>
+    <string name="restart_ui_title">Apply changes to SystemUI &amp; Launcher</string>
+    <string name="restart_ui_body_rootless">Hot Reload swaps updated hooks in place without flicker. Restart cleanly reloads all host windows without needing root.</string>
+    <string name="restart_ui_body_fallback">Hooks are not active yet. Restart uses root if available, or restart SystemUI &amp; Launcher manually from LSPosed / Vector.</string>
     <string name="restart_ui_confirm">Restart</string>
-    <string name="restart_ui_failed">Root permission unavailable</string>
+    <string name="restart_hot_reload">Hot Reload</string>
+    <string name="restart_success_rootless">Restarted cleanly without root</string>
+    <string name="restart_success_root">Restarted via root fallback</string>
+    <string name="restart_manual_needed">Restart SystemUI &amp; Launcher from LSPosed / Vector: %1$s</string>
+    <string name="hot_reload_success">Hot reloaded %1$d target(s) cleanly</string>
+    <string name="hot_reload_partial">Hot reload failed: %1$s</string>
 
     <string name="info_cd">About</string>
     <string name="info_title">About</string>
@@ -80,7 +102,50 @@
     <string name="info_scopes">Scopes</string>
     <string name="info_scopes_val">SystemUI, Launcher</string>
     <string name="info_scopes_val_h4">SystemUI</string>
+    <string name="info_diagnostics">Diagnostics &amp; Health</string>
+    <string name="info_diagnostics_healthy">All systems operational</string>
+    <string name="info_diagnostics_issue">Attention required</string>
+    <string name="info_updates_section">Updates</string>
+    <string name="info_check_updates">Check for updates</string>
+    <string name="info_update_checking">Checking GitHub…</string>
+    <string name="info_update_uptodate">Up to date (v%1$s)</string>
+    <string name="info_update_available">v%1$s available</string>
+    <string name="info_update_tap">Tap to check GitHub</string>
+    <string name="info_update_error">Check failed (%1$s)</string>
+    <string name="info_auto_update">Auto-check updates</string>
+    <string name="info_auto_update_sub">Check GitHub every 12 hours</string>
+    <string name="info_beta_updates">Include beta releases</string>
+    <string name="info_beta_updates_sub">Notify on prerelease tags</string>
     <string name="info_maintenance">Options</string>
+
+    <string name="update_banner_title">Update available: v%1$s</string>
+    <string name="update_banner_desc">Tap to view changelog and open on GitHub.</string>
+    <string name="update_dialog_title">HyperEdge %1$s</string>
+    <string name="update_dialog_prerelease">Beta / Prerelease</string>
+    <string name="update_dialog_no_notes">View release details and APK downloads on GitHub.</string>
+    <string name="update_action_open_github">Open on GitHub</string>
+    <string name="update_action_skip">Skip version</string>
+    <string name="update_action_view">View</string>
+
+    <string name="diag_title">Diagnostics</string>
+    <string name="diag_refresh">Refresh</string>
+    <string name="diag_copy_report">Copy report</string>
+    <string name="diag_report_copied">Diagnostic report copied</string>
+    <string name="diag_section_env">Environment</string>
+    <string name="diag_section_targets">Targets &amp; Live IPC</string>
+    <string name="diag_section_events">Errors &amp; Recent Events</string>
+    <string name="diag_no_issues">No errors recorded across active hosts.</string>
+    <string name="diag_app_version">App version</string>
+    <string name="diag_nav_mode">Navigation</string>
+    <string name="diag_nav_gestures">Full-screen gestures</string>
+    <string name="diag_nav_buttons">3-button navigation</string>
+    <string name="diag_scope_granted">Scope granted</string>
+    <string name="diag_scope_missing">Missing scope</string>
+    <string name="diag_running_pid">PID %1$d · %2$s</string>
+    <string name="diag_not_running">Not loaded yet</string>
+    <string name="diag_live_pong">Live IPC OK · %1$d hook(s)</string>
+    <string name="diag_live_no_pong">No live response yet</string>
+    <string name="diag_stubs_attached">Stubs: L=%1$s, R=%2$s%3$s</string>
     <string name="reset_slider_cd">Reset value</string>
 
     <string name="action_none">None</string>
@@ -109,4 +174,36 @@
     <string name="pick_app_title">Choose app</string>
     <string name="pick_app_search">Search apps</string>
     <string name="pick_app_empty">No matching apps</string>
+
+    <string name="per_app_card_title">Per-app rules</string>
+    <string name="per_app_card_desc_none">Customize or disable per app</string>
+    <string name="per_app_card_desc_count">%1$d configured</string>
+    <string name="per_app_title">Per-app rules</string>
+    <string name="per_app_search">Search apps or packages</string>
+    <string name="per_app_filter_all">All</string>
+    <string name="per_app_filter_games">Games</string>
+    <string name="per_app_filter_configured">Configured (%1$d)</string>
+    <string name="per_app_empty">No apps match your filter</string>
+    <string name="per_app_badge_game">Game</string>
+    <string name="per_app_status_default">Default</string>
+    <string name="per_app_status_disabled">Disabled</string>
+    <string name="per_app_status_custom">Custom (%1$d)</string>
+
+    <string name="per_app_mode_section">Rule mode</string>
+    <string name="per_app_mode_inherit">Default</string>
+    <string name="per_app_mode_disable">Disable</string>
+    <string name="per_app_mode_custom">Custom</string>
+    <string name="per_app_disable_explain">HyperEdge pauses completely inside this app and yields edge touches back to the system or app.</string>
+    <string name="per_app_edges_section">Edges &amp; orientation</string>
+    <string name="per_app_disable_left">Disable left edge</string>
+    <string name="per_app_disable_right">Disable right edge</string>
+    <string name="per_app_landscape_label">In landscape</string>
+    <string name="per_app_landscape_inherit">Inherit</string>
+    <string name="per_app_landscape_disable">Disable</string>
+    <string name="per_app_landscape_allow">Always on</string>
+    <string name="per_app_actions_section">Action overrides</string>
+    <string name="per_app_default_prefix">Default · %1$s</string>
+    <string name="per_app_clear_rule">Reset to default</string>
+    <string name="action_use_default_title">Use default</string>
+    <string name="action_use_default_desc">Inherit from global settings: %1$s</string>
 </resources>

@@ -12,9 +12,13 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.config.EdgeConfigResolver
 import com.ziadzero.hyperedge.core.config.EdgePrefs
+import com.ziadzero.hyperedge.core.config.ResolvedEdgeConfig
 import com.ziadzero.hyperedge.core.gesture.StubRegionCalculator
 import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
+import com.ziadzero.hyperedge.core.health.ActiveHostKind
+import com.ziadzero.hyperedge.core.health.HostGateState
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.xposed.ConfigBridge
@@ -22,7 +26,9 @@ import com.ziadzero.hyperedge.xposed.EdgeLog
 import com.ziadzero.hyperedge.xposed.HookRegistry
 import com.ziadzero.hyperedge.xposed.Reflect
 import com.ziadzero.hyperedge.xposed.SystemHapticFeedback
+import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
 import com.ziadzero.hyperedge.xposed.host.EdgeGestureSessionController
+import com.ziadzero.hyperedge.xposed.host.ForegroundAppTracker
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -51,9 +57,14 @@ internal object LauncherGestureStubHook {
     @Volatile private var rightStubRef: WeakReference<View>? = null
     @Volatile private var redirectionHelperClass: Class<*>? = null
     @Volatile private var navObserver: ContentObserver? = null
+    @Volatile private var currentForegroundPackage: String? = null
+    @Volatile private var cachedGlobalConfig: EdgeConfig? = null
+    @Volatile private var cachedFgKey: String? = "__unset__"
+    @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
 
     // Accessed strictly on stubLooper while a touch stream is active.
     private var activeProcessor: Any? = null
+    private var activeStreamConfig: EdgeConfig = EdgeConfig()
 
     private val session = EdgeGestureSessionController(
         stationaryHoldRedirectMs = 0L,
@@ -90,10 +101,12 @@ internal object LauncherGestureStubHook {
 
     fun init(registry: HookRegistry, cl: ClassLoader) {
         launcherClassLoader = cl
+        HostDiagnostics.setHostKind(ActiveHostKind.LAUNCHER_STUB)
         val stubClass = Reflect.findClass(CLS_GESTURE_STUB_VIEW, cl)
         val processorClass = Reflect.findClass(CLS_TOUCH_PROCESSOR, cl)
         if (stubClass == null || processorClass == null) {
-            EdgeLog.d("GestureStubView or GesturesBackTouchProcessor not found; skipping")
+            HostDiagnostics.setGateState(HostGateState.INIT_FAILED)
+            EdgeLog.e("GestureStubView or GesturesBackTouchProcessor not found in Launcher")
             return
         }
         redirectionHelperClass = Reflect.findClass(CLS_REDIRECTION_HELPER, cl)
@@ -104,7 +117,7 @@ internal object LauncherGestureStubHook {
                 val view = chain.thisObject as? View ?: return@safeRun
                 trackStubView(view)
                 bootstrapOnce(view)
-                refreshStubLayoutAndRegion(view, ConfigBridge.currentConfig)
+                refreshStubLayoutAndRegion(view, resolveCurrent(ConfigBridge.currentConfig).config)
             }
             result
         }
@@ -115,7 +128,7 @@ internal object LauncherGestureStubHook {
                 val stubView = chain.thisObject as? View ?: return@safeRun
                 val lp = result as? WindowManager.LayoutParams ?: return@safeRun
                 val side = resolveSide(stubView) ?: return@safeRun
-                val config = ConfigBridge.currentConfig
+                val config = resolveCurrent(ConfigBridge.currentConfig).config
                 val dm = stubView.resources.displayMetrics
                 val isLandscape =
                     stubView.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -147,7 +160,7 @@ internal object LauncherGestureStubHook {
                 val dm = res.displayMetrics
                 val (_, screenH) = currentScreenSize(stubView)
                 val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val config = ConfigBridge.currentConfig
+                val config = resolveCurrent(ConfigBridge.currentConfig).config
                 val rects = StubRegionCalculator.computeTouchableRects(
                     side = side,
                     windowLeft = stubView.left,
@@ -182,11 +195,12 @@ internal object LauncherGestureStubHook {
                 val res = stubView.resources
                 val density = res.displayMetrics.density
                 val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                val config = ConfigBridge.currentConfig
 
                 when (action) {
                     MotionEvent.ACTION_DOWN -> {
                         activeProcessor = null
+                        val effectiveConfig = resolveCurrent(ConfigBridge.currentConfig).config
+                        activeStreamConfig = effectiveConfig
                         val handled = session.onActionDown(
                             event = event,
                             side = resolveSide(stubView),
@@ -194,7 +208,7 @@ internal object LauncherGestureStubHook {
                             screenH = screenH,
                             density = density,
                             isLandscape = isLandscape,
-                            config = config,
+                            config = effectiveConfig,
                             anchorView = stubView,
                         )
                         if (handled) {
@@ -206,13 +220,13 @@ internal object LauncherGestureStubHook {
                     }
 
                     MotionEvent.ACTION_MOVE -> {
-                        if (session.onActionMove(event, screenW, screenH, density, isLandscape, config)) {
+                        if (session.onActionMove(event, screenW, screenH, density, isLandscape, activeStreamConfig)) {
                             skipOriginal = true
                         }
                     }
 
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        if (session.onActionUpOrCancel(event, screenW, screenH, density, isLandscape, config)) {
+                        if (session.onActionUpOrCancel(event, screenW, screenH, density, isLandscape, activeStreamConfig)) {
                             skipOriginal = true
                         }
                     }
@@ -223,6 +237,10 @@ internal object LauncherGestureStubHook {
     }
 
     fun onHotReloading(out: MutableMap<String, Any>) {
+        ForegroundAppTracker.stop()
+        currentForegroundPackage = null
+        cachedGlobalConfig = null
+        cachedFgKey = "__unset__"
         SystemHapticFeedback.release()
         launcherClassLoader = null
         appContextRef?.let { ctx ->
@@ -248,14 +266,20 @@ internal object LauncherGestureStubHook {
         bootstrapped.set(false)
         bootstrapWithContextAndLooper(appCtx, savedLooper)
         runOnStubThread {
-            refreshAllStubs(ConfigBridge.currentConfig)
+            refreshAllStubs(resolveCurrent(ConfigBridge.currentConfig).config)
         }
     }
 
     private fun trackStubView(view: View) {
         when (resolveSide(view)) {
-            EdgeSide.LEFT -> leftStubRef = WeakReference(view)
-            EdgeSide.RIGHT -> rightStubRef = WeakReference(view)
+            EdgeSide.LEFT -> {
+                leftStubRef = WeakReference(view)
+                HostDiagnostics.setStubAttachment(EdgeSide.LEFT, true)
+            }
+            EdgeSide.RIGHT -> {
+                rightStubRef = WeakReference(view)
+                HostDiagnostics.setStubAttachment(EdgeSide.RIGHT, true)
+            }
             null -> Unit
         }
     }
@@ -273,22 +297,52 @@ internal object LauncherGestureStubHook {
         stubLooper = looper
         stubHandler = handler
 
-        ConfigBridge.reloadFromRemotePrefs()
+        val initialConfig = ConfigBridge.reloadFromRemotePrefs()
         windowManager = appCtx.getSystemService(WindowManager::class.java)
+        ForegroundAppTracker.syncEnabled(appCtx, initialConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
+        currentForegroundPackage = ForegroundAppTracker.currentPackage
 
         runOnStubThread {
             val targetWm = windowManager ?: return@runOnStubThread
-            session.attachOverlays(appCtx, targetWm, ConfigBridge.currentConfig)
+            session.attachOverlays(appCtx, targetWm, resolveCurrent(initialConfig).config)
         }
 
         ConfigBridge.registerListener { newConfig ->
+            ForegroundAppTracker.syncEnabled(appCtx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
+            currentForegroundPackage = ForegroundAppTracker.currentPackage
             runOnStubThread {
-                session.updatePreview(newConfig, visible = true)
-                refreshAllStubs(newConfig)
+                applyResolvedUi(newConfig)
             }
         }
         registerGestureNavObserver(appCtx, handler)
         EdgeLog.d("Launcher native GestureStub host active")
+    }
+
+    private fun handleForegroundPackageChanged(pkg: String?) {
+        currentForegroundPackage = pkg
+        runOnStubThread {
+            applyResolvedUi(ConfigBridge.currentConfig)
+        }
+    }
+
+    private fun applyResolvedUi(globalConfig: EdgeConfig) {
+        val ctx = appContextRef
+        val enabled = ctx == null || SystemGestureGuard.isSystemGestureNavEnabled(ctx)
+        val effective = resolveCurrent(globalConfig).config
+        session.updatePreview(effective, visible = enabled)
+        refreshAllStubs(effective)
+    }
+
+    private fun resolveCurrent(globalConfig: EdgeConfig): ResolvedEdgeConfig {
+        val fg = currentForegroundPackage
+        if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
+            return cachedResolvedConfig
+        }
+        val next = EdgeConfigResolver.resolve(globalConfig, fg)
+        cachedGlobalConfig = globalConfig
+        cachedFgKey = fg
+        cachedResolvedConfig = next
+        return next
     }
 
     private fun registerGestureNavObserver(appCtx: Context, handler: Handler) {
@@ -296,8 +350,7 @@ internal object LauncherGestureStubHook {
             val cr = appCtx.contentResolver ?: return
             val observer = object : ContentObserver(handler) {
                 override fun onChange(selfChange: Boolean) {
-                    val enabled = SystemGestureGuard.isSystemGestureNavEnabled(appCtx)
-                    session.updatePreview(ConfigBridge.currentConfig, visible = enabled)
+                    applyResolvedUi(ConfigBridge.currentConfig)
                 }
             }
             cr.registerContentObserver(

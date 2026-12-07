@@ -46,6 +46,10 @@ fun ActionPickerSheet(
     direction: GestureDirection,
     swipeLength: SwipeLength = SwipeLength.SHORT,
     currentAction: EdgeAction,
+    showInheritOption: Boolean = false,
+    isInherited: Boolean = false,
+    inheritedActionLabel: String? = null,
+    onSelectInherit: (() -> Unit)? = null,
     onSelectAction: (EdgeAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -107,6 +111,15 @@ fun ActionPickerSheet(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                if (showInheritOption && onSelectInherit != null) {
+                    item(key = "inherit_default") {
+                        InheritActionBannerTile(
+                            inheritedLabel = inheritedActionLabel ?: actionLabel(currentAction),
+                            selected = isInherited,
+                            onClick = onSelectInherit,
+                        )
+                    }
+                }
                 grouped.forEach { (category, actions) ->
                     item(key = "header_${category.name}") {
                         Text(
@@ -128,7 +141,7 @@ fun ActionPickerSheet(
                             rowActions.forEach { action ->
                                 ActionTile(
                                     action = action,
-                                    selected = action == currentAction,
+                                    selected = !isInherited && action == currentAction,
                                     onClick = { onSelectAction(action) },
                                     modifier = Modifier.weight(1f),
                                 )
@@ -140,6 +153,74 @@ fun ActionPickerSheet(
                     }
                 }
                 item { Spacer(Modifier.height(12.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InheritActionBannerTile(
+    inheritedLabel: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val hyper = LocalHyperColors.current
+    val primary = MaterialTheme.colorScheme.primary
+    val containerColor = if (selected) {
+        primary.copy(alpha = if (hyper.isDark) 0.18f else 0.09f)
+    } else {
+        hyper.subtleFill
+    }
+    val border = if (selected) {
+        BorderStroke(1.5.dp, primary)
+    } else {
+        BorderStroke(0.75.dp, hyper.cardBorder)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = containerColor,
+        border = border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HyperIconBadge(
+                icon = HyperIcons.Undo,
+                tint = primary,
+                modifier = Modifier.size(34.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.action_use_default_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) primary else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.action_use_default_desc, inheritedLabel),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (selected) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    imageVector = HyperIcons.CheckCircle,
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
     }

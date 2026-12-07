@@ -216,19 +216,50 @@ data class EdgeConfig(
     val showActionBadge: Boolean = false,
     val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
     val rightHandle: HandleConfig = HandleConfig.defaultRight(),
+    val appRules: Map<String, AppRule> = emptyMap(),
 ) {
     fun handleFor(side: EdgeSide): HandleConfig = when (side) {
         EdgeSide.LEFT -> leftHandle
         EdgeSide.RIGHT -> rightHandle
     }
 
-    fun sanitized(): EdgeConfig = copy(
-        triggerDistancePercent = triggerDistancePercent.coerceIn(8f, 45f),
-        longSwipeDistancePercent = longSwipeDistancePercent.coerceIn(20f, 80f),
-        diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
-        leftHandle = leftHandle.sanitized(),
-        rightHandle = rightHandle.sanitized(),
-    )
+    fun ruleFor(packageName: String?): AppRule? {
+        val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return appRules[pkg]
+    }
+
+    fun withAppRule(packageName: String, rule: AppRule?): EdgeConfig {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return this
+        val next = LinkedHashMap<String, AppRule>(appRules)
+        val cleaned = rule?.sanitized()?.takeUnless { it.isEffectiveNoOp() }
+        if (cleaned == null) {
+            next.remove(pkg)
+        } else {
+            next[pkg] = cleaned
+        }
+        return copy(appRules = next)
+    }
+
+    fun sanitized(): EdgeConfig {
+        val cleanRules = LinkedHashMap<String, AppRule>(appRules.size)
+        for ((rawPkg, rawRule) in appRules) {
+            val pkg = rawPkg.trim()
+            if (pkg.isEmpty()) continue
+            val cleaned = rawRule.sanitized()
+            if (!cleaned.isEffectiveNoOp()) {
+                cleanRules[pkg] = cleaned
+            }
+        }
+        return copy(
+            triggerDistancePercent = triggerDistancePercent.coerceIn(8f, 45f),
+            longSwipeDistancePercent = longSwipeDistancePercent.coerceIn(20f, 80f),
+            diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
+            leftHandle = leftHandle.sanitized(),
+            rightHandle = rightHandle.sanitized(),
+            appRules = cleanRules,
+        )
+    }
 
     fun toJson(): String = JSONObject().apply {
         put("masterEnabled", masterEnabled)
@@ -241,6 +272,18 @@ data class EdgeConfig(
         put("showActionBadge", showActionBadge)
         put("leftHandle", leftHandle.toJsonObject())
         put("rightHandle", rightHandle.toJsonObject())
+        if (appRules.isNotEmpty()) {
+            val rulesObj = JSONObject()
+            for ((pkg, rule) in appRules) {
+                val cleaned = rule.sanitized()
+                if (pkg.isNotBlank() && !cleaned.isEffectiveNoOp()) {
+                    rulesObj.put(pkg, cleaned.toJsonObject())
+                }
+            }
+            if (rulesObj.length() > 0) {
+                put("appRules", rulesObj)
+            }
+        }
     }.toString()
 
     companion object {
@@ -264,6 +307,18 @@ data class EdgeConfig(
                         (obj.optDouble("longSwipeDistanceDp", 150.0) / LEGACY_REFERENCE_WIDTH_DP * 100.0).toFloat()
                     else -> 38f
                 }
+                val parsedRules = LinkedHashMap<String, AppRule>()
+                val rulesObj = obj.optJSONObject("appRules")
+                if (rulesObj != null) {
+                    val keys = rulesObj.keys()
+                    while (keys.hasNext()) {
+                        val pkg = keys.next()?.trim().orEmpty()
+                        if (pkg.isEmpty()) continue
+                        AppRule.fromJsonObject(rulesObj.optJSONObject(pkg))?.let { rule ->
+                            parsedRules[pkg] = rule
+                        }
+                    }
+                }
                 EdgeConfig(
                     masterEnabled = obj.optBoolean("masterEnabled", true),
                     triggerDistancePercent = shortPct,
@@ -281,6 +336,7 @@ data class EdgeConfig(
                         obj.optJSONObject("rightHandle"),
                         HandleConfig.defaultRight(),
                     ),
+                    appRules = parsedRules,
                 ).sanitized()
             }.getOrElse { EdgeConfig() }
         }

@@ -1495,6 +1495,109 @@ object HyperIcons {
         }
     }
 
+    val ContentCopy: ImageVector by lazy {
+        filledIcon("ContentCopy", autoMirror = false) {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16.0f, 1.0f)
+                horizontalLineTo(4.0f)
+                curveTo(2.9f, 1.0f, 2.0f, 1.9f, 2.0f, 3.0f)
+                verticalLineToRelative(13.0f)
+                curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                reflectiveCurveToRelative(1.0f, -0.45f, 1.0f, -1.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0.0f, -0.55f, 0.45f, -1.0f, 1.0f, -1.0f)
+                horizontalLineToRelative(11.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(-0.45f, -1.0f, -1.0f, -1.0f)
+                close()
+                moveTo(19.0f, 5.0f)
+                horizontalLineTo(8.0f)
+                curveTo(6.9f, 5.0f, 6.0f, 5.9f, 6.0f, 7.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(11.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(7.0f)
+                curveTo(21.0f, 5.9f, 20.1f, 5.0f, 19.0f, 5.0f)
+                close()
+                moveTo(18.0f, 21.0f)
+                horizontalLineTo(9.0f)
+                curveToRelative(-0.55f, 0.0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineTo(8.0f)
+                curveToRelative(0.0f, -0.55f, 0.45f, -1.0f, 1.0f, -1.0f)
+                horizontalLineToRelative(9.0f)
+                curveToRelative(0.55f, 0.0f, 1.0f, 0.45f, 1.0f, 1.0f)
+                verticalLineToRelative(12.0f)
+                curveToRelative(0.0f, 0.55f, -0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+            }
+        }
+    }
+
+    val SystemUpdate: ImageVector by lazy {
+        filledIcon("SystemUpdate", autoMirror = false) {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(17.0f, 1.01f)
+                lineTo(7.0f, 1.0f)
+                curveTo(5.9f, 1.0f, 5.0f, 1.9f, 5.0f, 3.0f)
+                verticalLineToRelative(18.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(10.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(3.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -1.99f, -2.0f, -1.99f)
+                close()
+                moveTo(17.0f, 19.0f)
+                horizontalLineTo(7.0f)
+                verticalLineTo(5.0f)
+                horizontalLineToRelative(10.0f)
+                verticalLineToRelative(14.0f)
+                close()
+                moveTo(14.79f, 13.0f)
+                horizontalLineTo(13.0f)
+                verticalLineTo(9.0f)
+                curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(-1.0f, 0.45f, -1.0f, 1.0f)
+                verticalLineToRelative(4.0f)
+                horizontalLineTo(9.21f)
+                curveToRelative(-0.45f, 0.0f, -0.67f, 0.54f, -0.35f, 0.85f)
+                lineToRelative(2.79f, 2.79f)
+                curveToRelative(0.2f, 0.2f, 0.51f, 0.2f, 0.71f, 0.0f)
+                lineToRelative(2.79f, -2.79f)
+                curveToRelative(0.31f, -0.31f, 0.09f, -0.85f, -0.36f, -0.85f)
+                close()
+            }
+        }
+    }
+
+    val HealthShield: ImageVector by lazy {
+        filledIcon("HealthShield", autoMirror = false) {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12.0f, 2.0f)
+                lineTo(4.5f, 5.3f)
+                curveToRelative(-0.3f, 0.14f, -0.5f, 0.44f, -0.5f, 0.78f)
+                verticalLineToRelative(5.16f)
+                curveToRelative(0.0f, 5.05f, 3.41f, 9.76f, 8.0f, 10.9f)
+                curveToRelative(4.59f, -1.14f, 8.0f, -5.85f, 8.0f, -10.9f)
+                verticalLineTo(6.08f)
+                curveToRelative(0.0f, -0.34f, -0.2f, -0.64f, -0.5f, -0.78f)
+                lineTo(12.0f, 2.0f)
+                close()
+                moveTo(10.0f, 15.17f)
+                lineToRelative(-2.59f, -2.58f)
+                curveToRelative(-0.39f, -0.39f, -0.39f, -1.02f, 0.0f, -1.41f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0.0f)
+                lineTo(10.0f, 12.35f)
+                lineToRelative(5.17f, -5.17f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0.0f)
+                curveToRelative(0.39f, 0.39f, 0.39f, 1.02f, 0.0f, 1.41f)
+                lineToRelative(-5.88f, 5.88f)
+                curveToRelative(-0.39f, 0.39f, -1.02f, 0.39f, -1.41f, 0.0f)
+                close()
+            }
+        }
+    }
+
     /** Launcher emblem used inside the About / Info screen hero card. */
     val AppMark: ImageVector by lazy {
         ImageVector.Builder(

@@ -7,9 +7,25 @@
     <string name="status_inactive">غير مفعّل</string>
     <string name="status_pill_active">شغال</string>
     <string name="status_pill_inactive">غير مفعّل</string>
+    <string name="status_pill_degraded">يحتاج إجراء</string>
     <string name="status_inactive_desc">فعّل HyperEdge من LSPosed على SystemUI واللانشر، وبعدها اعملهم إعادة تشغيل.</string>
     <string name="gestures_disabled_title">إيماءات النظام متوقفة</string>
     <string name="gestures_disabled_desc">شغّل إيماءات ملء الشاشة من إعدادات النظام عشان HyperEdge يشتغل بأمان.</string>
+
+    <string name="health_scope_incomplete_title">التطبيقات المستهدفة ناقصة</string>
+    <string name="health_scope_incomplete_desc">لازم يتعلّم في LSPosed على: %1$s</string>
+    <string name="health_restart_required_title">مطلوب إعادة تشغيل</string>
+    <string name="health_restart_required_desc">التطبيقات في الـ Scope لكن لسه متحملش الموديول في: %1$s</string>
+    <string name="health_reload_required_title">مطلوب إعادة تحميل بعد التحديث</string>
+    <string name="health_reload_required_desc">النسخة القديمة لسه شغالة في: %1$s</string>
+    <string name="health_degraded_title">في مشكلة في تشغيل الهوك</string>
+    <string name="health_action_request_scope">طلب السكوب</string>
+    <string name="health_action_restart">إعادة تشغيل</string>
+    <string name="health_action_hot_reload">Hot Reload</string>
+    <string name="health_action_open_settings">الإعدادات</string>
+    <string name="health_action_diagnostics">التشخيص</string>
+    <string name="scope_request_sent">تم إرسال طلب السكوب بنجاح</string>
+    <string name="scope_request_failed">فشل طلب السكوب: %1$s</string>
 
     <string name="master_enable">إيماءات الحواف</string>
     <string name="master_state_both">الجنبين</string>
@@ -62,11 +78,17 @@
     <string name="cat_media">الميديا والصوت</string>
     <string name="cat_tools">أدوات وتطبيقات</string>
 
-    <string name="restart_ui_cd">إعادة تشغيل الواجهة واللانشر</string>
-    <string name="restart_ui_title">إعادة تشغيل الواجهة واللانشر؟</string>
-    <string name="restart_ui_body">لتطبيق التعديلات فوراً (يحتاج روت).</string>
+    <string name="restart_ui_cd">تطبيق / إعادة تشغيل الواجهة واللانشر</string>
+    <string name="restart_ui_title">تطبيق التعديلات أو إعادة التشغيل</string>
+    <string name="restart_ui_body_rootless">الـ Hot Reload بيحدّث الهوكس في مكانها فوراً من غير قفل شاشة. وإعادة التشغيل بتشتغل هنا بدون روت.</string>
+    <string name="restart_ui_body_fallback">الهوكس لسه مش شغالة في الذاكرة. هيجرب بالروت لو متاح، أو اعمل إعادة تشغيل للواجهة واللانشر من Vector / LSPosed.</string>
     <string name="restart_ui_confirm">إعادة تشغيل</string>
-    <string name="restart_ui_failed">مفيش صلاحية روت</string>
+    <string name="restart_hot_reload">Hot Reload</string>
+    <string name="restart_success_rootless">تمت إعادة التشغيل بنجاح بدون روت</string>
+    <string name="restart_success_root">تمت إعادة التشغيل بصلاحية الروت</string>
+    <string name="restart_manual_needed">اعمل إعادة تشغيل من LSPosed / Vector لـ: %1$s</string>
+    <string name="hot_reload_success">تم عمل Hot Reload لـ %1$d عملية بنجاح</string>
+    <string name="hot_reload_partial">فشل الـ Hot Reload: %1$s</string>
 
     <string name="info_cd">عن التطبيق</string>
     <string name="info_title">عن التطبيق</string>
@@ -80,7 +102,50 @@
     <string name="info_scopes">التطبيقات المستهدفة</string>
     <string name="info_scopes_val">SystemUI، اللانشر</string>
     <string name="info_scopes_val_h4">SystemUI</string>
+    <string name="info_diagnostics">التشخيص والحالة</string>
+    <string name="info_diagnostics_healthy">كله شغال تمام</string>
+    <string name="info_diagnostics_issue">في حاجة محتاجة مراجعة</string>
+    <string name="info_updates_section">التحديثات</string>
+    <string name="info_check_updates">فحص التحديثات</string>
+    <string name="info_update_checking">بيفحص GitHub…</string>
+    <string name="info_update_uptodate">عندك أحدث نسخة (v%1$s)</string>
+    <string name="info_update_available">تحديث متاح v%1$s</string>
+    <string name="info_update_tap">اضغط لفحص GitHub</string>
+    <string name="info_update_error">فشل الفحص (%1$s)</string>
+    <string name="info_auto_update">فحص تلقائي للتحديثات</string>
+    <string name="info_auto_update_sub">يفحص GitHub كل 12 ساعة</string>
+    <string name="info_beta_updates">تلقي النسخ التجريبية (Beta)</string>
+    <string name="info_beta_updates_sub">تنبيه عند نزول نسخ Beta</string>
     <string name="info_maintenance">خيارات</string>
+
+    <string name="update_banner_title">تحديث جديد متاح: v%1$s</string>
+    <string name="update_banner_desc">اضغط لعرض التفاصيل وفتح الصفحة على GitHub.</string>
+    <string name="update_dialog_title">HyperEdge %1$s</string>
+    <string name="update_dialog_prerelease">نسخة تجريبية (Beta)</string>
+    <string name="update_dialog_no_notes">افتح صفحة الإصدار على GitHub لقراءة التفاصيل وتحميل الـ APK.</string>
+    <string name="update_action_open_github">فتح على GitHub</string>
+    <string name="update_action_skip">تجاهل النسخة دي</string>
+    <string name="update_action_view">عرض</string>
+
+    <string name="diag_title">التشخيص والحالة</string>
+    <string name="diag_refresh">تحديث</string>
+    <string name="diag_copy_report">نسخ التقرير</string>
+    <string name="diag_report_copied">تم نسخ تقرير التشخيص</string>
+    <string name="diag_section_env">البيئة والنظام</string>
+    <string name="diag_section_targets">التطبيقات المستهدفة و IPC</string>
+    <string name="diag_section_events">الأخطاء وآخر الأحداث</string>
+    <string name="diag_no_issues">مفيش أي أخطاء متسجلة في الهوكس.</string>
+    <string name="diag_app_version">إصدار التطبيق</string>
+    <string name="diag_nav_mode">وضع التنقل</string>
+    <string name="diag_nav_gestures">إيماءات ملء الشاشة</string>
+    <string name="diag_nav_buttons">الأزرار التلاتة</string>
+    <string name="diag_scope_granted">في الـ Scope ✓</string>
+    <string name="diag_scope_missing">ناقص من الـ Scope ✗</string>
+    <string name="diag_running_pid">PID %1$d · %2$s</string>
+    <string name="diag_not_running">لسه متحملش</string>
+    <string name="diag_live_pong">اتصال حي سليم · %1$d هوك</string>
+    <string name="diag_live_no_pong">مفيش رد حي لسه</string>
+    <string name="diag_stubs_attached">الحواف: شمال=%1$s، يمين=%2$s%3$s</string>
     <string name="reset_slider_cd">إرجاع القيمة</string>
 
     <string name="action_none">بدون</string>
@@ -109,4 +174,36 @@
     <string name="pick_app_title">اختر تطبيق</string>
     <string name="pick_app_search">ابحث عن تطبيق</string>
     <string name="pick_app_empty">مفيش تطبيق مطابق</string>
+
+    <string name="per_app_card_title">قواعد التطبيقات</string>
+    <string name="per_app_card_desc_none">تعطيل أو تخصيص حسب التطبيق</string>
+    <string name="per_app_card_desc_count">%1$d تطبيق معدّل</string>
+    <string name="per_app_title">قواعد التطبيقات</string>
+    <string name="per_app_search">ابحث باسم التطبيق أو الباكدج</string>
+    <string name="per_app_filter_all">الكل</string>
+    <string name="per_app_filter_games">الألعاب</string>
+    <string name="per_app_filter_configured">المعدّلة (%1$d)</string>
+    <string name="per_app_empty">مفيش تطبيقات مطابقة</string>
+    <string name="per_app_badge_game">لعبة</string>
+    <string name="per_app_status_default">افتراضي</string>
+    <string name="per_app_status_disabled">معطّل</string>
+    <string name="per_app_status_custom">مخصص (%1$d)</string>
+
+    <string name="per_app_mode_section">وضع التطبيق</string>
+    <string name="per_app_mode_inherit">افتراضي</string>
+    <string name="per_app_mode_disable">تعطيل</string>
+    <string name="per_app_mode_custom">تخصيص</string>
+    <string name="per_app_disable_explain">هيتوقف HyperEdge تماماً جوه التطبيق ده وحواف الشاشة هترجع للنظام أو للتطبيق بشكل طبيعي.</string>
+    <string name="per_app_edges_section">الحواف والوضع العرضي</string>
+    <string name="per_app_disable_left">تعطيل الحافة الشمال</string>
+    <string name="per_app_disable_right">تعطيل الحافة اليمين</string>
+    <string name="per_app_landscape_label">في الوضع العرضي</string>
+    <string name="per_app_landscape_inherit">موروث</string>
+    <string name="per_app_landscape_disable">تعطيل</string>
+    <string name="per_app_landscape_allow">تشغيل دائماً</string>
+    <string name="per_app_actions_section">تخصيص أوامر السحب</string>
+    <string name="per_app_default_prefix">افتراضي · %1$s</string>
+    <string name="per_app_clear_rule">إرجاع للافتراضي</string>
+    <string name="action_use_default_title">استخدام الافتراضي</string>
+    <string name="action_use_default_desc">موروث من الإعدادات العامة: %1$s</string>
 </resources>
