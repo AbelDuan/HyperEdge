@@ -48,6 +48,12 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.6.5 (fork)
+
+- **预览跟随当前编辑的面板：** 1.6.3 让预览固定读外屏配置，结果调内屏滑块时动画不动。
+  现在记录"最后编辑的是哪一组"：动全局滑块显示内屏，动外屏滑块显示外屏，拨动两个外屏开关
+  时也会切到对应视角。
+
 ## v1.6.4 (fork)
 
 - **折叠/展开不再收起面板：** 各设置分组的展开状态、当前左右侧与长短滑选择此前是普通
