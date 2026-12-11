@@ -48,7 +48,7 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
-## v1.5.0-yg.1 (fork)
+## v1.5.0 (fork)
 
 ### New Features
 - **Native HyperOS Sidebar action (`Sidebar`):** a swipe can now summon the system

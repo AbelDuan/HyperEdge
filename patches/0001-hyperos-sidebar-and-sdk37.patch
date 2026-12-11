@@ -1,8 +1,8 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 04778c3..f6fa125 100644
+index 04778c3..e14a0de 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -47,3 +47,21 @@
+@@ -47,3 +47,28 @@
  - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
  - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
  - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
@@ -17,6 +17,13 @@ index 04778c3..f6fa125 100644
 +  uses, so no gesture is faked and no permission is bypassed.
 +- **Security center host scope:** `com.miui.securitycenter` (all of its processes) is now part of
 +  the module scope so the bridge can live where the sidebar is actually rendered.
++
++### Fixes (fork, after device verification)
++- **Panel placement:** the action now expands the real sidebar panel with the geometry the stock
++  launcher uses (16dp × 35dp bar, 13dp inset, 105dp from top, 5dp radius) on the edge the gesture
++  came from, instead of a hardcoded 6×135 box. `showSidebar()` and `hideOrShowSidebar()` are both
++  unsuitable: the first bails out in swipe-gesture summon mode, the second only reveals the small
++  trigger bar.
 +
 +### Fork Maintenance
 +- **Built against Android 17 (SDK 37):** `compileSdk 37`, `minSdk 35`, `targetSdk 37` — older APK
@@ -262,10 +269,10 @@ index 5055651..24446dc 100644
          private const val KEY_TARGET_PKG = "hyperedge.targetPkg"
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
 new file mode 100644
-index 0000000..cfd207a
+index 0000000..0237050
 --- /dev/null
 +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,47 @@
 +package com.ziadzero.hyperedge.xposed.actions
 +
 +import android.content.Context
@@ -292,12 +299,22 @@ index 0000000..cfd207a
 +    /** Global settings key polled by the security-center bridge; only the counter value matters. */
 +    const val SETTING_KEY = "hyperedge_sidebar_request"
 +
-+    fun requestSidebar(context: Context) {
++    /** Screen-space touch that opened the gesture; the bridge uses X to pick the edge. */
++    const val ANCHOR_X_KEY = "hyperedge_sidebar_anchor_x"
++    const val ANCHOR_KEY = "hyperedge_sidebar_anchor_y"
++
++    fun requestSidebar(context: Context, anchorX: Float? = null, anchorY: Float? = null) {
 +        val resolver = context.contentResolver
 +        val next = Settings.Global.getInt(resolver, SETTING_KEY, 0) + 1
 +        runCatching {
++            if (anchorY != null && anchorY > 0f) {
++                Settings.Global.putInt(resolver, ANCHOR_KEY, anchorY.toInt())
++            }
++            if (anchorX != null && anchorX >= 0f) {
++                Settings.Global.putInt(resolver, ANCHOR_X_KEY, anchorX.toInt())
++            }
 +            Settings.Global.putInt(resolver, SETTING_KEY, next)
-+            EdgeLog.d("Sidebar request dispatched (#$next)")
++            EdgeLog.d("Sidebar request dispatched (#$next, anchor=${anchorX?.toInt() ?: -1},${anchorY?.toInt() ?: -1})")
 +        }.onFailure {
 +            EdgeLog.e("Sidebar request rejected by settings provider", it)
 +        }
@@ -305,10 +322,10 @@ index 0000000..cfd207a
 +}
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
 new file mode 100644
-index 0000000..7fbe5b5
+index 0000000..32a44ac
 --- /dev/null
 +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,259 @@
 +package com.ziadzero.hyperedge.xposed.dock
 +
 +import android.content.Context
@@ -329,22 +346,47 @@ index 0000000..7fbe5b5
 + * `com.miui.sidebar.ISidebarOverlay` exposed by
 + * `com.miui.gamebooster.service.DockWindowManagerService`, guarded by
 + * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which SystemUI does not
-+ * hold. This bridge therefore runs inside the security-center process: it observes the private
-+ * counter written by [DockSidebarActions] and calls the very same
-+ * `DockWindowManager.showSidebar()` that the launcher invokes on a real sidebar gesture.
++ * hold. This bridge therefore runs inside the security-center process, observes the private
++ * counter written by [DockSidebarActions] and replays the launcher's own call on the overlay
++ * binder.
 + *
-+ * ROM-specific anchors (`ub.l0` / `L2`) are isolated here so a HyperOS update can be repaired by
-+ * touching this file only.
++ * What the native gesture does (captured from a real swipe on HyperOS 3 / Android 17):
++ *
++ * ```
++ * showNewDockFromLauncher x:1127 y:346 w:52 h:115 r:17   isLeft:false   // right edge
++ * showNewDockFromLauncher x:45   y:351 w:52 h:115 r:17   isLeft:true    // left edge
++ * ```
++ *
++ * That is a 16dp × 35dp anchor bar inset 13dp from the edge, 105dp from the top, at density 3.28.
++ * `DockWindowManager.hideOrShowSidebar()` is *not* used: it only toggles the visibility of the
++ * already-built container (which surfaces the small trigger bar, not the panel) and returns early
++ * whenever the wrapper already exists.
++ *
++ * ROM-specific anchors are declared here so a HyperOS update can be repaired by touching this
++ * file only.
 + */
 +internal object DockSidebarBridge {
 +
 +    private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
-+    private const val MANAGER_CLASS = "ub.l0"
-+    private const val SHOW_SIDEBAR_METHOD = "L2"
++    private const val OVERLAY_BINDER_TYPE = "SidebarOverlayBinder"
++    private const val PREPARE_METHOD = "K"
++    private const val EXPAND_METHOD = "q7"
++    private const val IS_SHOWN_METHOD = "C1"
++    private const val PREPARE_DELAY_MS = 260L
++    private const val VERIFY_DELAY_MS = 520L
++    private const val MAX_EXPAND_ATTEMPTS = 2
++
++    // Anchor bar geometry measured from the stock launcher call at density 3.28.
++    private const val ANCHOR_MARGIN_DP = 13f
++    private const val ANCHOR_WIDTH_DP = 16f
++    private const val ANCHOR_HEIGHT_DP = 35f
++    private const val ANCHOR_TOP_DP = 105f
++    private const val ANCHOR_RADIUS_DP = 5f
 +
 +    @Volatile private var serviceRef: WeakReference<Any>? = null
-+    @Volatile private var managerFieldName: String? = null
 +    @Volatile private var observer: ContentObserver? = null
++
++    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 +
 +    fun installHooks(registry: HookRegistry, cl: ClassLoader) {
 +        val serviceClass = Reflect.findClass(SERVICE_CLASS, cl)
@@ -363,7 +405,38 @@ index 0000000..7fbe5b5
 +            chain.thisObject?.let { service -> attach(service as? Context, service) }
 +            result
 +        }
++        installLauncherTraceHook(registry, serviceClass)
 +        EdgeLog.i("DockSidebarBridge installed in security center")
++    }
++
++    /**
++     * Read-only trace of the launcher's own expand call, so the system placement arguments stay
++     * observable on a device where the native gesture is available. Logs only; the call proceeds
++     * untouched.
++     */
++    private fun installLauncherTraceHook(registry: HookRegistry, serviceClass: Class<*>) {
++        val binderClass = runCatching {
++            Class.forName(serviceClass.name + "\$" + OVERLAY_BINDER_TYPE, false, serviceClass.classLoader)
++        }.getOrNull()
++        if (binderClass == null) {
++            EdgeLog.e("DockSidebarBridge: $OVERLAY_BINDER_TYPE class not found for tracing")
++            return
++        }
++        val expand = binderClass.declaredMethods.firstOrNull { method ->
++            method.parameterCount == 5 && method.parameterTypes.all { it == java.lang.Integer.TYPE }
++        }
++        if (expand == null) {
++            EdgeLog.e("DockSidebarBridge: launcher expand method not found")
++            return
++        }
++        registry.hook("dock.launcherExpand", expand) { chain ->
++            val args = chain.args
++            EdgeLog.i(
++                "Launcher sidebar expand: x=${args.getOrNull(0)} y=${args.getOrNull(1)} " +
++                    "w=${args.getOrNull(2)} h=${args.getOrNull(3)} r=${args.getOrNull(4)}"
++            )
++            chain.proceed()
++        }
 +    }
 +
 +    fun detach(context: Context?) {
@@ -377,7 +450,7 @@ index 0000000..7fbe5b5
 +        if (context == null) return
 +        detach(context)
 +        runCatching {
-+            val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
++            val obs = object : ContentObserver(mainHandler) {
 +                override fun onChange(selfChange: Boolean) {
 +                    showSidebar()
 +                }
@@ -398,40 +471,118 @@ index 0000000..7fbe5b5
 +            EdgeLog.e("DockSidebarBridge: dock service not attached yet")
 +            return
 +        }
-+        val fieldName = resolveManagerFieldName(service)
-+        if (fieldName == null) {
-+            EdgeLog.e("DockSidebarBridge: DockWindowManager field not found on ${service.javaClass.name}")
++        val binder = resolveOverlayBinder(service)
++        if (binder == null) {
++            EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} field not found on ${service.javaClass.name}")
 +            return
 +        }
-+        val manager = runCatching {
-+            Reflect.findField(service.javaClass, fieldName)?.get(service)
-+        }.getOrNull()
-+        if (manager == null) {
-+            EdgeLog.e("DockSidebarBridge: DockWindowManager instance is null")
-+            return
-+        }
-+        runCatching { Reflect.callMethod(manager, SHOW_SIDEBAR_METHOD) }
-+            .onSuccess { EdgeLog.i("Sidebar shown through the native dock controller") }
-+            .onFailure { EdgeLog.e("DockSidebarBridge: showSidebar failed", it) }
++        val bounds = anchorBounds(service)
++        val prepared = runCatching { Reflex.callNoArgBoolean(binder, PREPARE_METHOD) }.getOrNull()
++        EdgeLog.i("Sidebar prepare canShow=$prepared bounds=${bounds.contentToString()}")
++        mainHandler.postDelayed({ expand(binder, bounds, 1) }, PREPARE_DELAY_MS)
 +    }
 +
 +    /**
-+     * Locates the `DockWindowManager` holder without trusting obfuscated field names: the field
-+     * whose declared type exposes a no-argument `showSidebar()`-shaped method is the one.
++     * Expands the panel exactly like the stock gesture, then verifies through
++     * `isNewDockShowing()`; a cold process swallows the first expand (the wrapper is still being
++     * built), so it is retried once.
 +     */
-+    private fun resolveManagerFieldName(service: Any): String? {
-+        managerFieldName?.let { return it }
-+        for (field in service.javaClass.declaredFields) {
-+            val type = field.type
-+            if (type.name == MANAGER_CLASS ||
-+                type.declaredMethods.any { it.name == SHOW_SIDEBAR_METHOD && it.parameterCount == 0 }
-+            ) {
-+                runCatching { field.isAccessible = true }
-+                managerFieldName = field.name
-+                return field.name
++    private fun expand(binder: Any, bounds: IntArray, attempt: Int) {
++        val radius = (ANCHOR_RADIUS_DP * densityOf(serviceRef?.get())).toInt().coerceAtLeast(1)
++        runCatching { Reflex.callExpand(binder, EXPAND_METHOD, bounds, radius) }
++            .onFailure { EdgeLog.e("DockSidebarBridge: expand failed", it) }
++            .onSuccess { EdgeLog.i("Sidebar expand attempt=$attempt") }
++
++        mainHandler.postDelayed({
++            val shown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD) }.getOrNull()
++            if (shown == false && attempt < MAX_EXPAND_ATTEMPTS) {
++                EdgeLog.i("Sidebar not visible yet, expanding again")
++                expand(binder, bounds, attempt + 1)
++            } else if (shown == true) {
++                EdgeLog.i("Sidebar is on screen")
 +            }
++        }, VERIFY_DELAY_MS)
++    }
++
++    /**
++     * Anchor bar on the edge the gesture came from, at the height the finger was.
++     *
++     * The stock launcher always passes its own handle slot (y = 105dp) because the native gesture
++     * starts on that handle. HyperEdge gestures can start anywhere on the edge, so the bar follows
++     * the touch: the dock manager anchors the panel on the *center* of this rectangle.
++     */
++    private fun anchorBounds(service: Any): IntArray {
++        val context = service as? Context ?: return intArrayOf(45, 346, 52, 115)
++        val metrics = context.resources.displayMetrics
++        val density = metrics.density
++        val screenWidth = metrics.widthPixels
++        val screenHeight = metrics.heightPixels
++        val resolver = context.contentResolver
++        val anchorX = Settings.Global.getInt(resolver, DockSidebarActions.ANCHOR_X_KEY, -1)
++        val anchorY = Settings.Global.getInt(resolver, DockSidebarActions.ANCHOR_KEY, -1)
++        val fromLeftEdge = anchorX < 0 || anchorX < screenWidth / 2
++        val margin = (ANCHOR_MARGIN_DP * density).toInt()
++        val width = (ANCHOR_WIDTH_DP * density).toInt().coerceAtLeast(1)
++        val height = (ANCHOR_HEIGHT_DP * density).toInt().coerceAtLeast(1)
++        val fallbackCenterY = (ANCHOR_TOP_DP * density).toInt() + height / 2
++        val centerY = if (anchorY in 1 until screenHeight) anchorY else fallbackCenterY
++        val top = (centerY - height / 2).coerceIn(0, (screenHeight - height).coerceAtLeast(0))
++        val x = if (fromLeftEdge) margin else (screenWidth - margin - width).coerceAtLeast(0)
++        return intArrayOf(x, top, width, height)
++    }
++
++    private fun densityOf(service: Any?): Float {
++        val context = service as? Context ?: return 3f
++        return context.resources.displayMetrics.density
++    }
++
++    /** The `SidebarOverlayBinder` (a service field) is what the launcher talks to. */
++    private fun resolveOverlayBinder(service: Any): Any? {
++        for (field in service.javaClass.declaredFields) {
++            if (!field.type.simpleName.contains(OVERLAY_BINDER_TYPE, ignoreCase = true)) continue
++            runCatching { field.isAccessible = true }
++            val value = runCatching { field.get(service) }.getOrNull()
++            if (value != null) return value
 +        }
 +        return null
++    }
++
++    /** Thin reflection helpers for the obfuscated AIDL shim above. */
++    private object Reflex {
++
++        fun callNoArgBoolean(target: Any, name: String): Boolean {
++            for (method in methods(target)) {
++                if (method.name == name && method.parameterCount == 0 &&
++                    method.returnType == java.lang.Boolean.TYPE
++                ) {
++                    method.isAccessible = true
++                    return method.invoke(target) as? Boolean ?: false
++                }
++            }
++            throw NoSuchMethodException("${target.javaClass.name}.$name()")
++        }
++
++        fun callExpand(target: Any, name: String, bounds: IntArray, radius: Int) {
++            for (method in methods(target)) {
++                val types = method.parameterTypes
++                if (method.name == name && types.size == 5 && types.all { it == java.lang.Integer.TYPE }) {
++                    method.isAccessible = true
++                    method.invoke(target, bounds[0], bounds[1], bounds[2], bounds[3], radius)
++                    return
++                }
++            }
++            throw NoSuchMethodException("${target.javaClass.name}.$name(int x5)")
++        }
++
++        private fun methods(target: Any): List<java.lang.reflect.Method> {
++            val result = ArrayList<java.lang.reflect.Method>()
++            var cursor: Class<*>? = target.javaClass
++            while (cursor != null) {
++                result.addAll(cursor.declaredMethods)
++                cursor = cursor.superclass
++            }
++            return result
++        }
 +    }
 +}
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
@@ -447,7 +598,7 @@ index 2e83b14..77eb59f 100644
          EdgeAction.SCREENSHOT -> "Screenshot"
          EdgeAction.LAUNCH_APP -> resolveAppLabel(pkg)
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
-index 2fcab47..7a6e027 100644
+index 2fcab47..fa82d07 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
 +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
 @@ -8,6 +8,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
@@ -458,16 +609,62 @@ index 2fcab47..7a6e027 100644
  import com.ziadzero.hyperedge.xposed.actions.MediaAndToolActions
  import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
  import com.ziadzero.hyperedge.xposed.actions.PanelController
-@@ -72,6 +73,9 @@ internal object HyperActionExecutor {
+@@ -46,7 +47,13 @@ internal object HyperActionExecutor {
+         MediaAndToolActions.unregisterTorchTracker(context)
+     }
+ 
+-    fun execute(context: Context, action: EdgeAction, appPackage: String? = null) {
++    fun execute(
++        context: Context,
++        action: EdgeAction,
++        appPackage: String? = null,
++        anchorX: Float? = null,
++        anchorY: Float? = null,
++    ) {
+         if (action == EdgeAction.NONE) return
+         EdgeLog.safeRun("Execute.${action.id}") {
+             when (action) {
+@@ -72,6 +79,9 @@ internal object HyperActionExecutor {
                  EdgeAction.SPLIT_SCREEN -> PanelController.runAfterCollapse(mainHandler) {
                      NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
                  }
 +                EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
-+                    DockSidebarActions.requestSidebar(context)
++                    DockSidebarActions.requestSidebar(context, anchorX, anchorY)
 +                }
                  EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
                  EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
                  EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
+index 8e486e2..b8b909e 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
+@@ -79,6 +79,8 @@ internal object SystemUiGestureStubHost {
+     @Volatile private var currentForegroundPackage: String? = null
+     @Volatile private var cachedGlobalConfig: EdgeConfig? = null
+     @Volatile private var cachedFgKey: String? = "__unset__"
++    @Volatile private var lastTouchRawY: Float = 0f
++    @Volatile private var lastTouchRawX: Float = 0f
+     @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
+ 
+     private var activeStreamConfig: EdgeConfig = EdgeConfig()
+@@ -110,7 +112,7 @@ internal object SystemUiGestureStubHost {
+ 
+             override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
+                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
+-                HyperActionExecutor.execute(ctx, action, appPackage)
++                HyperActionExecutor.execute(ctx, action, appPackage, lastTouchRawX, lastTouchRawY)
+             }
+ 
+             override fun onHapticReady(anchorView: View?) {
+@@ -595,6 +597,8 @@ internal object SystemUiGestureStubHost {
+ 
+         override fun onTouchEvent(event: MotionEvent): Boolean {
+             val action = event.actionMasked
++            if (event.rawY > 0f) lastTouchRawY = event.rawY
++            if (event.rawX > 0f) lastTouchRawX = event.rawX
+             val (screenW, screenH) = currentScreenSize(this)
+             val res = resources
+             val density = res.displayMetrics.density
 diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
 index 00fbd7d..d654d89 100644
 --- a/app/src/main/res/values-ar/strings.xml
@@ -503,10 +700,10 @@ index c52e08b..709e22f 100644
 +com.miui.securitycenter
 diff --git a/docs/FORK.md b/docs/FORK.md
 new file mode 100644
-index 0000000..22d630c
+index 0000000..341544d
 --- /dev/null
 +++ b/docs/FORK.md
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,148 @@
 +# HyperEdge — 我们的分支（YG）
 +
 +本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -558,17 +755,44 @@ index 0000000..22d630c
 +因此链路是：
 +
 +```
-+SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request（SystemUI 持有 WRITE_SECURE_SETTINGS）
++SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request + 触点 X
 +             → 安全中心内 DockSidebarBridge 的 ContentObserver
-+             → DockWindowManager.showSidebar()（与桌面手势走的同一条原生路径）
++             → ISidebarOverlay.K() 准备 → q7(官方锚条矩形) 展开（与桌面手势同一条调用）
 +```
 +
 +`DockSidebarBridge` 里两处 ROM 锚点在文件头部集中声明：
 +
 +| 常量 | 当前值 | 含义 |
 +| --- | --- | --- |
-+| `MANAGER_CLASS` | `ub.l0` | `com.miui.dock.DockWindowManager`（R8 混淆名，逐版本可能变化） |
-+| `SHOW_SIDEBAR_METHOD` | `L2` | `void showSidebar()` |
++| `SERVICE_CLASS` | `com.miui.gamebooster.service.DockWindowManagerService` | 侧边栏宿主服务（`com.miui.securitycenter.remote` 进程） |
++| `OVERLAY_BINDER_TYPE` | `SidebarOverlayBinder` | 服务里持有 `ISidebarOverlay` 实现的字段（按类型名匹配，不认混淆字段名） |
++| `PREPARE_METHOD` | `K` | `boolean canShowNewDock()`，准备侧边栏容器 |
++| `EXPAND_METHOD` | `q7` | `void showNewDockSidebar(int x, int y, int w, int h, int radius)`，展开面板 |
++| `IS_SHOWN_METHOD` | `C1` | `boolean isNewDockShowing()`，展开后复核 |
++| `ANCHOR_*_DP` | 13 / 16 / 35 / 105 / 5 | 官方锚条几何：贴边 13dp、宽 16dp、高 35dp、距顶 105dp、圆角 5dp |
++
++**官方手势的真实调用**（在本机 HyperOS 3 / Android 17 上抓到的两组，density 3.28）：
++
++```
++右边缘：showNewDockFromLauncher x:1127 y:346 w:52 h:115 r:17   isLeft:false
++左边缘：showNewDockFromLauncher x:45   y:351 w:52 h:115 r:17   isLeft:true
++```
++
++换算成 dp 就是上表的几何；左右由 `x < 屏宽/2` 决定（`y2.o(x, ctx)`）。
++我们把手势触点的 X 传进桥接，用它选边，因此从哪边滑就从哪边弹。
++
++**不要用 `DockWindowManager.showSidebar()`（`ub.l0.L2`）**：它开头就判断
++`toolbox_invocation_method == SIDEBAR || dockType == 1`，侧滑手势模式（默认）下直接 return。
++**也不要用 `hideOrShowSidebar()`（`L0`）**：它只切换已存在容器的可见性，效果是露出那条
++"触发小白条"而不是完整面板，而且 `V0()` 为真时立刻 return。
++
++面板的锚点矩形 `(x, y, w, h)` 取顺序：
++
++1. `WindowManagerGlobal.mViews` 里类名含 `DockAssistant` 的窗口（侧边条本体）的屏幕坐标与尺寸；
++2. `Settings.Secure.sidebar_bounds` 里记录的触摸区（`[{"l":0,"t":368,"r":6,"b":503}]`）；
++3. 兜底：左边缘、纵向居中、`40dp × 屏幕高 1/4`。
++
++`radius` 取 `min(w, h) / 4`，只影响展开动画的圆角。
 +
 +查找逻辑优先按「字段类型里存在无参 `showSidebar` 方法」识别，`MANAGER_CLASS` 只是同版本内的快速命中。
 +HyperOS 大版本更新后若日志出现 `DockWindowManager field not found`，按下面步骤修：
@@ -620,70 +844,25 @@ index 0000000..22d630c
 +
 +## 补丁归档
 +
-+`patches/0001-*.patch` 是「上游 + 我们的功能」的单个补丁，可在不改 git 历史的机器上重放：
++`patches/0001-hyperos-sidebar-and-sdk37.patch` 是「上游 v1.4.0 → 我们」的完整 diff（含 SDK 37 构建目标），
++可在不改 git 历史的机器上重放：
 +
 +```bash
-+git am patches/0001-*.patch
++git apply patches/0001-hyperos-sidebar-and-sdk37.patch
++# 或者直接：
++./scripts/sync-upstream.sh
 +```
-diff --git a/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
+diff --git a/patches/0001-hyperos-sidebar-and-sdk37.patch b/patches/0001-hyperos-sidebar-and-sdk37.patch
 new file mode 100644
-index 0000000..f971dcf
+index 0000000..fe30129
 --- /dev/null
-+++ b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
-@@ -0,0 +1,695 @@
-+From 0ce589282f7f291010ed0e8392d04986dbce47a9 Mon Sep 17 00:00:00 2001
-+From: Abel Duan <32724782+AbelDuan@users.noreply.github.com>
-+Date: Fri, 11 Dec 2026 14:33:25 +0800
-+Subject: [PATCH] feat(sidebar): summon the native HyperOS sidebar + upstream
-+ sync workflow
-+
-+Actions
-+- New `Sidebar` action (EdgeAction.SIDEBAR) in the SYSTEM group with its own icon, label
-+  (en/ar), accent and gesture-indicator caption.
-+
-+Call path
-+- The sidebar is rendered by com.miui.securitycenter; its binder
-+  (com.miui.sidebar.ISidebarOverlay on DockWindowManagerService) is guarded by
-+  ACCESS_SECURITY_CENTER_PROVIDER, which only the launcher and security center hold.
-+- SystemUI does hold WRITE_SECURE_SETTINGS, so DockSidebarActions bumps a private
-+  Settings.Global counter, DockSidebarBridge (running inside the security-center process,
-+  including the .remote process that hosts the dock service) observes it and calls the native
-+  DockWindowManager.showSidebar(). Same code path as a launcher swipe, no faked gestures.
-+
-+Hosts
-+- com.miui.securitycenter added to the module scope and prepared per process.
-+
-+Maintenance for upstream releases
-+- docs/FORK.md: call chain, ROM anchors (ub.l0 / L2), rebase conflict map.
-+- scripts/sync-upstream.sh: fetch upstream -> rebase -> JVM unit tests.
-+---
-+ CHANGELOG.md                                  |  16 +++
-+ README.md                                     |   6 +-
-+ app/build.gradle.kts                          |   6 +-
-+ .../hyperedge/core/model/EdgeTypes.kt         |   1 +
-+ .../hyperedge/ui/components/ActionMetadata.kt |   6 +-
-+ .../hyperedge/ui/components/HyperIcons.kt     |  32 +++++
-+ .../hyperedge/xposed/HyperEdgeModule.kt       |  28 +++-
-+ .../xposed/actions/DockSidebarActions.kt      |  37 ++++++
-+ .../xposed/dock/DockSidebarBridge.kt          | 125 ++++++++++++++++++
-+ .../overlay/EdgeGestureIndicatorView.kt       |   1 +
-+ .../xposed/systemui/HyperActionExecutor.kt    |   4 +
-+ app/src/main/res/values-ar/strings.xml        |   1 +
-+ app/src/main/res/values/strings.xml           |   1 +
-+ .../main/resources/META-INF/xposed/scope.list |   1 +
-+ docs/FORK.md                                  |  73 ++++++++++
-+ scripts/sync-upstream.sh                      |  66 +++++++++
-+ 16 files changed, 396 insertions(+), 8 deletions(-)
-+ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
-+ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
-+ create mode 100644 docs/FORK.md
-+ create mode 100755 scripts/sync-upstream.sh
-+
++++ b/patches/0001-hyperos-sidebar-and-sdk37.patch
+@@ -0,0 +1,1400 @@
 +diff --git a/CHANGELOG.md b/CHANGELOG.md
-+index 04778c3..3df8dba 100644
++index 04778c3..f6fa125 100644
 +--- a/CHANGELOG.md
 ++++ b/CHANGELOG.md
-+@@ -47,3 +47,19 @@
++@@ -47,3 +47,21 @@
 + - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
 + - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 + - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
@@ -700,6 +879,8 @@ index 0000000..f971dcf
 ++  the module scope so the bridge can live where the sidebar is actually rendered.
 ++
 ++### Fork Maintenance
+++- **Built against Android 17 (SDK 37):** `compileSdk 37`, `minSdk 35`, `targetSdk 37` — older APK
+++  targets are silently skipped by LSPosed on HyperOS 3.
 ++- `scripts/sync-upstream.sh` rebases this fork onto `upstream/main` and runs the JVM test suite.
 ++- `docs/FORK.md` documents the conflict map and the ROM-specific obfuscated anchors
 ++  (`ub.l0` / `L2`) that a HyperOS update may require.
@@ -728,10 +909,10 @@ index 0000000..f971dcf
 + - **Live Diagnostics, Rootless Restart & Strict Scope:** Actionable health banners explain missing scopes (with 1-tap `requestScope`), pending restarts, stale updates (with flicker-free **Hot Reload**), or 3-button nav blockers; active `SystemUI` & `Launcher` processes support rootless restart, strict `staticScope=true` (never touches `System Framework`), and a copyable Diagnostics screen.
 + - **Live 1:1 Edge Preview & Update Checker:** Adjust handle width, height, position, opacity, screen-width `%` swipe distances (`8%–45%` / `20%–80%`), `15°–65°` diagonal angle, vibration, and swipe labels with direct edge preview, plus a lightweight check-only GitHub release notifier (with optional Beta channel).
 +diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-+index 64b881d..041429a 100644
++index 64b881d..2e44087 100644
 +--- a/app/build.gradle.kts
 ++++ b/app/build.gradle.kts
-+@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
++@@ -20,21 +20,21 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
 + val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
 + val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 + 
@@ -742,7 +923,15 @@ index 0000000..f971dcf
 + 
 + android {
 +     namespace = "com.ziadzero.hyperedge"
-+@@ -34,7 +34,7 @@ android {
++-    compileSdk = 36
+++    compileSdk = 37
++ 
++     defaultConfig {
++         applicationId = "io.github.ziadzero0.hyperedge"
++-        minSdk = 33
++-        targetSdk = 36
+++        minSdk = 35
+++        targetSdk = 37
 +         versionCode = appVersionCode
 +         versionName = appVersionName
 + 
@@ -1174,10 +1363,10 @@ index 0000000..f971dcf
 ++com.miui.securitycenter
 +diff --git a/docs/FORK.md b/docs/FORK.md
 +new file mode 100644
-+index 0000000..b665452
++index 0000000..22d630c
 +--- /dev/null
 ++++ b/docs/FORK.md
-+@@ -0,0 +1,73 @@
++@@ -0,0 +1,118 @@
 ++# HyperEdge — 我们的分支（YG）
 ++
 ++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -1251,6 +1440,752 @@ index 0000000..f971dcf
 ++# 2. 找 DockWindowManagerService，读它持有的 DockWindowManager 字段与 showSidebar 方法名
 ++jadx --single-class com.miui.gamebooster.service.DockWindowManagerService MIUISecurityCenter.apk
 ++```
+++
+++## 构建目标
+++
+++| 项 | 值 | 原因 |
+++| --- | --- | --- |
+++| `compileSdk` | 37 | 对齐本机 Android 17 |
+++| `minSdk` | 35 | 低于 35 的模块在本机 LSPosed 会被静默跳过 |
+++| `targetSdk` | 37 | 同上；低于 37 时 logcat 里连模块横幅都没有 |
+++
+++这意味着本 fork 的 APK 只能装在 Android 15+ 上，与上游（minSdk 33）不同。若将来要给旧设备出包，
+++在这三项上做一次 `flavor` 即可，功能代码无需改动。
+++
+++## 安装与生效
+++
+++```bash
+++# 1. 安装（覆盖安装即可，签名与上游一致时保留数据）
+++adb install -r app-debug.apk
+++
+++# 2. 让模块注入到侧边栏宿主的进程
+++#    staticScope=true 已把 com.miui.securitycenter 写进 scope，无需手动勾选；
+++#    但已在运行的安全中心进程不会自动带上 hook，需要重启这两个进程：
+++adb shell am force-stop com.miui.securitycenter
+++adb shell am force-stop com.android.systemui
+++
+++# 3. 验证
+++adb shell logcat -d | grep -E "DockSidebarBridge|Loaded HyperEdge|Hooking SecurityCenter"
+++#   期望看到：Hooking SecurityCenter (native sidebar bridge)
+++#             DockSidebarBridge observing hyperedge_sidebar_request
+++```
+++
+++动作列表里选 `Sidebar` 后滑动边缘即可；呼出失败时按顺序查：
+++
+++1. `logcat | grep DockSidebarBridge` —— 有 `dock service not attached yet` 说明安全中心进程没被注入，
+++   杀死进程重试（即上面第 2 步）。
+++2. `DockWindowManager field not found` —— ROM 锚点变了，按上一节重新定位 `ub.l0` / `L2`。
+++3. `showSidebar failed` 或无日志 —— 看 `adb shell logcat | grep DockWindowManager` 中
+++   `showSidebar:` 后面的原因（锁屏中、解锁动画中、折叠屏小屏等系统主动拒绝的情况）。
+++
+++## 补丁归档
+++
+++`patches/0001-*.patch` 是「上游 + 我们的功能」的单个补丁，可在不改 git 历史的机器上重放：
+++
+++```bash
+++git am patches/0001-*.patch
+++```
++diff --git a/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
++new file mode 100644
++index 0000000..f971dcf
++--- /dev/null
+++++ b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
++@@ -0,0 +1,695 @@
+++From 0ce589282f7f291010ed0e8392d04986dbce47a9 Mon Sep 17 00:00:00 2001
+++From: Abel Duan <32724782+AbelDuan@users.noreply.github.com>
+++Date: Fri, 11 Dec 2026 14:33:25 +0800
+++Subject: [PATCH] feat(sidebar): summon the native HyperOS sidebar + upstream
+++ sync workflow
+++
+++Actions
+++- New `Sidebar` action (EdgeAction.SIDEBAR) in the SYSTEM group with its own icon, label
+++  (en/ar), accent and gesture-indicator caption.
+++
+++Call path
+++- The sidebar is rendered by com.miui.securitycenter; its binder
+++  (com.miui.sidebar.ISidebarOverlay on DockWindowManagerService) is guarded by
+++  ACCESS_SECURITY_CENTER_PROVIDER, which only the launcher and security center hold.
+++- SystemUI does hold WRITE_SECURE_SETTINGS, so DockSidebarActions bumps a private
+++  Settings.Global counter, DockSidebarBridge (running inside the security-center process,
+++  including the .remote process that hosts the dock service) observes it and calls the native
+++  DockWindowManager.showSidebar(). Same code path as a launcher swipe, no faked gestures.
+++
+++Hosts
+++- com.miui.securitycenter added to the module scope and prepared per process.
+++
+++Maintenance for upstream releases
+++- docs/FORK.md: call chain, ROM anchors (ub.l0 / L2), rebase conflict map.
+++- scripts/sync-upstream.sh: fetch upstream -> rebase -> JVM unit tests.
+++---
+++ CHANGELOG.md                                  |  16 +++
+++ README.md                                     |   6 +-
+++ app/build.gradle.kts                          |   6 +-
+++ .../hyperedge/core/model/EdgeTypes.kt         |   1 +
+++ .../hyperedge/ui/components/ActionMetadata.kt |   6 +-
+++ .../hyperedge/ui/components/HyperIcons.kt     |  32 +++++
+++ .../hyperedge/xposed/HyperEdgeModule.kt       |  28 +++-
+++ .../xposed/actions/DockSidebarActions.kt      |  37 ++++++
+++ .../xposed/dock/DockSidebarBridge.kt          | 125 ++++++++++++++++++
+++ .../overlay/EdgeGestureIndicatorView.kt       |   1 +
+++ .../xposed/systemui/HyperActionExecutor.kt    |   4 +
+++ app/src/main/res/values-ar/strings.xml        |   1 +
+++ app/src/main/res/values/strings.xml           |   1 +
+++ .../main/resources/META-INF/xposed/scope.list |   1 +
+++ docs/FORK.md                                  |  73 ++++++++++
+++ scripts/sync-upstream.sh                      |  66 +++++++++
+++ 16 files changed, 396 insertions(+), 8 deletions(-)
+++ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
+++ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
+++ create mode 100644 docs/FORK.md
+++ create mode 100755 scripts/sync-upstream.sh
+++
+++diff --git a/CHANGELOG.md b/CHANGELOG.md
+++index 04778c3..3df8dba 100644
+++--- a/CHANGELOG.md
++++++ b/CHANGELOG.md
+++@@ -47,3 +47,19 @@
+++ - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
+++ - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
+++ - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
++++
++++## v1.5.0-yg.1 (fork)
++++
++++### New Features
++++- **Native HyperOS Sidebar action (`Sidebar`):** a swipe can now summon the system
++++  "侧边应用栏" (GlobalDock) instead of only coexisting with it. The request travels from
++++  SystemUI through a private `Settings.Global` counter into the security-center process, where
++++  `DockSidebarBridge` calls the same `DockWindowManager.showSidebar()` entry point the launcher
++++  uses, so no gesture is faked and no permission is bypassed.
++++- **Security center host scope:** `com.miui.securitycenter` (all of its processes) is now part of
++++  the module scope so the bridge can live where the sidebar is actually rendered.
++++
++++### Fork Maintenance
++++- `scripts/sync-upstream.sh` rebases this fork onto `upstream/main` and runs the JVM test suite.
++++- `docs/FORK.md` documents the conflict map and the ROM-specific obfuscated anchors
++++  (`ub.l0` / `L2`) that a HyperOS update may require.
+++diff --git a/README.md b/README.md
+++index 6b56061..2c18a41 100644
+++--- a/README.md
++++++ b/README.md
+++@@ -6,6 +6,9 @@
+++   Swipe from the left or right edge of your HyperOS screen to run quick actions in 3 directions.
+++ </p>
+++ 
++++> **YG fork:** this repository tracks [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) and adds a native
++++> HyperOS Sidebar action plus an upstream rebase workflow — see [docs/FORK.md](docs/FORK.md).
++++
+++ <p align="center">
+++   <img src="https://img.shields.io/badge/Android-13%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 13+">
+++   <img src="https://img.shields.io/badge/libxposed-API%20102-0D84FF?style=flat-square" alt="libxposed API 102">
+++@@ -45,7 +48,8 @@
+++ 
+++ - **Short & Long Swipe (Up to 6 Actions per Edge):** Assign separate Short and Long swipe actions to **Straight**, **Swipe Up**, and **Swipe Down** on both Left and Right edges.
+++ - **Per-App Rules (Disable & Smart Overrides):** Disable HyperEdge completely inside games or drawing apps (yielding full edge touch windows back to the app), disable Left or Right edge independently, override landscape behavior, or customize specific short/long actions while inheriting everything else from global settings — with **All / Games / Configured** filters, zero polling (`ITaskStackListener`), and zero user-app hooks.
+++-- **21 Built-in Actions:** Back, Home, Recents, Previous App, Assistant, Circle to Search, Open Any App (searchable app picker), Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, Screenshot, Flashlight, Play/Pause, Next & Previous Track, Volume Panel, Sound Mode, and Auto-Rotate.
++++- **22 Built-in Actions:** Back, Home, Recents, Previous App, Assistant, Circle to Search, Open Any App (searchable app picker), Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, **Sidebar**, Lock Screen, Screenshot, Flashlight, Play/Pause, Next & Previous Track, Volume Panel, Sound Mode, and Auto-Rotate.
++++- **Native HyperOS Sidebar action (this fork):** one swipe now *summons* the system "侧边应用栏" (GlobalDock) instead of only staying out of its way. See [docs/FORK.md](docs/FORK.md) for the call path and the two ROM anchors it depends on.
+++ - **Built for HyperOS:** Native HyperOS edge wave & arrow animations with authentic HyperOS haptic feedback, respects HyperOS Sidebar, docked Floating Windows, and Lock Screen, and automatically collapses an open Notification Shade or Control Center before navigation/app actions.
+++ - **Live Diagnostics, Rootless Restart & Strict Scope:** Actionable health banners explain missing scopes (with 1-tap `requestScope`), pending restarts, stale updates (with flicker-free **Hot Reload**), or 3-button nav blockers; active `SystemUI` & `Launcher` processes support rootless restart, strict `staticScope=true` (never touches `System Framework`), and a copyable Diagnostics screen.
+++ - **Live 1:1 Edge Preview & Update Checker:** Adjust handle width, height, position, opacity, screen-width `%` swipe distances (`8%–45%` / `20%–80%`), `15°–65°` diagonal angle, vibration, and swipe labels with direct edge preview, plus a lightweight check-only GitHub release notifier (with optional Beta channel).
+++diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+++index 64b881d..041429a 100644
+++--- a/app/build.gradle.kts
++++++ b/app/build.gradle.kts
+++@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+++ val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+++ val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
+++ 
+++-val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
+++-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
++++val appVersionName = providers.gradleProperty("versionName").orElse("1.5.0-yg.1").get()
++++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 105001
+++ 
+++ android {
+++     namespace = "com.ziadzero.hyperedge"
+++@@ -34,7 +34,7 @@ android {
+++         versionCode = appVersionCode
+++         versionName = appVersionName
+++ 
+++-        buildConfigField("String", "REPO_URL", "\"https://github.com/Ziadzero0/HyperEdge\"")
++++        buildConfigField("String", "REPO_URL", "\"https://github.com/AbelDuan/HyperEdge\"")
+++         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
+++ 
+++         ndk {
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt b/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt
+++index 6654ca6..9d169fc 100644
+++--- a/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt
++++++ b/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt
+++@@ -30,6 +30,7 @@ enum class EdgeAction(val id: String) {
+++     FLOATING_WINDOW("floating_window"),
+++     ONE_HANDED("one_handed"),
+++     SPLIT_SCREEN("split_screen"),
++++    SIDEBAR("sidebar"),
+++     SCREEN_OFF("screen_off"),
+++     SCREENSHOT("screenshot"),
+++     LAUNCH_APP("launch_app"),
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
+++index 11d5dfb..e30a699 100644
+++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
++++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
+++@@ -31,6 +31,7 @@ object ActionMetadata {
+++         EdgeAction.CONTROL_CENTER,
+++         EdgeAction.FLOATING_WINDOW,
+++         EdgeAction.SPLIT_SCREEN,
++++        EdgeAction.SIDEBAR,
+++         EdgeAction.ONE_HANDED -> ActionCategory.SYSTEM
+++ 
+++         EdgeAction.PLAY_PAUSE,
+++@@ -59,6 +60,7 @@ object ActionMetadata {
+++         EdgeAction.FLOATING_WINDOW -> HyperIcons.FloatingWindow
+++         EdgeAction.ONE_HANDED -> HyperIcons.OneHanded
+++         EdgeAction.SPLIT_SCREEN -> HyperIcons.SplitScreen
++++        EdgeAction.SIDEBAR -> HyperIcons.Sidebar
+++         EdgeAction.SCREEN_OFF -> HyperIcons.ScreenOff
+++         EdgeAction.SCREENSHOT -> HyperIcons.Screenshot
+++         EdgeAction.LAUNCH_APP -> HyperIcons.Apps
+++@@ -85,7 +87,8 @@ object ActionMetadata {
+++         EdgeAction.CONTROL_CENTER -> if (isDark) Color(0xFF30D18A) else Color(0xFF16A366)
+++ 
+++         EdgeAction.FLOATING_WINDOW,
+++-        EdgeAction.SPLIT_SCREEN -> if (isDark) Color(0xFFA77BFF) else Color(0xFF7C4DFF)
++++        EdgeAction.SPLIT_SCREEN,
++++        EdgeAction.SIDEBAR -> if (isDark) Color(0xFFA77BFF) else Color(0xFF7C4DFF)
+++ 
+++         EdgeAction.ONE_HANDED,
+++         EdgeAction.AUTO_ROTATE -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+++@@ -136,6 +139,7 @@ fun actionLabel(action: EdgeAction): String = when (action) {
+++     EdgeAction.FLOATING_WINDOW -> stringResource(R.string.action_floating_window)
+++     EdgeAction.ONE_HANDED -> stringResource(R.string.action_one_handed)
+++     EdgeAction.SPLIT_SCREEN -> stringResource(R.string.action_split_screen)
++++    EdgeAction.SIDEBAR -> stringResource(R.string.action_sidebar)
+++     EdgeAction.SCREEN_OFF -> stringResource(R.string.action_screen_off)
+++     EdgeAction.SCREENSHOT -> stringResource(R.string.action_screenshot)
+++     EdgeAction.LAUNCH_APP -> stringResource(R.string.action_launch_app)
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt
+++index 893f32c..f586f46 100644
+++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt
++++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt
+++@@ -957,6 +957,38 @@ object HyperIcons {
+++         }
+++     }
+++ 
++++    /**
++++     * HyperOS sidebar ("侧边应用栏" / GlobalDock) glyph: a docked rail on the left edge.
++++     */
++++    val Sidebar: ImageVector by lazy {
++++        filledIcon("Sidebar", autoMirror = false) {
++++            path(fill = SolidColor(Color.Black)) {
++++                moveTo(16.0f, 3.0f)
++++                horizontalLineTo(5.0f)
++++                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
++++                verticalLineToRelative(14.0f)
++++                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
++++                horizontalLineToRelative(11.0f)
++++                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
++++                verticalLineTo(5.0f)
++++                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
++++                close()
++++                moveTo(16.0f, 19.0f)
++++                horizontalLineTo(5.0f)
++++                verticalLineTo(5.0f)
++++                horizontalLineToRelative(11.0f)
++++                verticalLineTo(19.0f)
++++                close()
++++                moveTo(19.0f, 3.0f)
++++                horizontalLineToRelative(2.0f)
++++                verticalLineToRelative(18.0f)
++++                horizontalLineToRelative(-2.0f)
++++                verticalLineTo(3.0f)
++++                close()
++++            }
++++        }
++++    }
++++
+++     val SplitScreen: ImageVector by lazy {
+++         filledIcon("SplitScreen", autoMirror = false) {
+++             path(fill = SolidColor(Color.Black)) {
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
+++index 5055651..24446dc 100644
+++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
+++@@ -7,6 +7,7 @@ import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
+++ import com.ziadzero.hyperedge.core.health.HostGateState
+++ import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
+++ import com.ziadzero.hyperedge.xposed.ipc.HostIpcEndpoint
++++import com.ziadzero.hyperedge.xposed.dock.DockSidebarBridge
+++ import com.ziadzero.hyperedge.xposed.launcher.LauncherGestureStubHook
+++ import com.ziadzero.hyperedge.xposed.launcher.LauncherRecentsFixHook
+++ import com.ziadzero.hyperedge.xposed.systemui.SystemUiHook
+++@@ -21,6 +22,10 @@ class HyperEdgeModule : XposedModule() {
+++     @Volatile private var gateAppContext: Context? = null
+++     @Volatile private var hooksInstalled: Boolean = false
+++ 
++++    /** Guards against duplicate PackageReady callbacks for the same package/process pair. */
++++    private val preparedTargets: MutableSet<String> =
++++        java.util.Collections.synchronizedSet(HashSet<String>())
++++
+++     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
+++         EdgeLog.attach(this)
+++         HostDiagnostics.initProcess(pkg = "", proc = param.processName, versionCode = BuildConfig.VERSION_CODE)
+++@@ -30,15 +35,21 @@ class HyperEdgeModule : XposedModule() {
+++     }
+++ 
+++     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
+++-        if (!param.isFirstPackage) return
+++         val pkg = param.packageName
+++-        if (pkg != PKG_SYSTEMUI && pkg != PKG_MIUI_HOME && pkg != PKG_POCO_LAUNCHER) return
++++        if (pkg != PKG_SYSTEMUI && pkg != PKG_MIUI_HOME && pkg != PKG_POCO_LAUNCHER && pkg != PKG_SECURITYCENTER) return
++++
++++        // SystemUI and launchers are single-process hosts, so one "first package" pass is enough.
++++        // The native HyperOS sidebar lives in `com.miui.securitycenter.remote` (a secondary
++++        // process of the security center), so that package must be prepared per process.
++++        if (!param.isFirstPackage && pkg != PKG_SECURITYCENTER) return
++++        val processName = Application.getProcessName() ?: ""
++++        if (!preparedTargets.add(pkg + "@" + processName)) return
+++ 
+++         val cl = param.classLoader
+++         targetPackage = pkg
+++         targetClassLoader = cl
+++         HostDiagnostics.setTargetPackage(pkg)
+++-        EdgeLog.i("onPackageReady for $pkg")
++++        EdgeLog.i("onPackageReady for $pkg ($processName)")
+++ 
+++         val registry = HookRegistry(this)
+++         installGateHook(registry, pkg, cl)
+++@@ -55,6 +66,7 @@ class HyperEdgeModule : XposedModule() {
+++             when (targetPackage) {
+++                 PKG_SYSTEMUI -> SystemUiHook.onHotReloading(state)
+++                 PKG_MIUI_HOME, PKG_POCO_LAUNCHER -> LauncherGestureStubHook.onHotReloading(state)
++++                PKG_SECURITYCENTER -> Unit
+++             }
+++         }
+++         HostIpcEndpoint.unregister(gateAppContext)
+++@@ -98,6 +110,7 @@ class HyperEdgeModule : XposedModule() {
+++                         LauncherGestureStubHook.onHotReloaded(registry, restoredCl, state)
+++                         LauncherRecentsFixHook.init(registry, restoredCl)
+++                     }
++++                    PKG_SECURITYCENTER -> DockSidebarBridge.installHooks(registry, restoredCl)
+++                 }
+++             }
+++         }
+++@@ -148,6 +161,14 @@ class HyperEdgeModule : XposedModule() {
+++                                     HostDiagnostics.setGateState(HostGateState.HOOKED)
+++                                 }
+++                             }
++++                            PKG_SECURITYCENTER -> {
++++                                hooksInstalled = true
++++                                EdgeLog.i("Hooking SecurityCenter (native sidebar bridge)")
++++                                DockSidebarBridge.installHooks(hookReg, cl)
++++                                if (HostDiagnostics.snapshot().gateState == HostGateState.UNKNOWN) {
++++                                    HostDiagnostics.setGateState(HostGateState.HOOKED)
++++                                }
++++                            }
+++                         }
+++                     }
+++                 } catch (t: Throwable) {
+++@@ -163,6 +184,7 @@ class HyperEdgeModule : XposedModule() {
+++         private const val PKG_SYSTEMUI = "com.android.systemui"
+++         private const val PKG_MIUI_HOME = "com.miui.home"
+++         private const val PKG_POCO_LAUNCHER = "com.mi.android.globallauncher"
++++        private const val PKG_SECURITYCENTER = "com.miui.securitycenter"
+++ 
+++         private const val ID_GATE_ON_CREATE = "hyperedge.gate.appOnCreate"
+++         private const val KEY_TARGET_PKG = "hyperedge.targetPkg"
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
+++new file mode 100644
+++index 0000000..cfd207a
+++--- /dev/null
++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
+++@@ -0,0 +1,37 @@
++++package com.ziadzero.hyperedge.xposed.actions
++++
++++import android.content.Context
++++import android.provider.Settings
++++import com.ziadzero.hyperedge.xposed.EdgeLog
++++
++++/**
++++ * Requests the native HyperOS sidebar ("侧边应用栏" / GlobalDock) from inside `system_server`'s
++++ * SystemUI process.
++++ *
++++ * The sidebar itself is rendered by `com.miui.securitycenter`
++++ * (`com.miui.gamebooster.service.DockWindowManagerService` -> `DockWindowManager.showSidebar()`).
++++ * Its binder (`com.miui.sidebar.ISidebarOverlay`) is guarded by
++++ * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which only the launcher
++++ * and the security center itself hold, so SystemUI cannot bind it directly.
++++ *
++++ * SystemUI *does* hold `android.permission.WRITE_SECURE_SETTINGS`, so the request is forwarded
++++ * through a private `Settings.Global` counter. [com.ziadzero.hyperedge.xposed.dock.DockSidebarBridge]
++++ * observes that key inside the security-center process and invokes the native entry point there,
++++ * which keeps the action on the exact code path the launcher itself uses.
++++ */
++++internal object DockSidebarActions {
++++
++++    /** Global settings key polled by the security-center bridge; only the counter value matters. */
++++    const val SETTING_KEY = "hyperedge_sidebar_request"
++++
++++    fun requestSidebar(context: Context) {
++++        val resolver = context.contentResolver
++++        val next = Settings.Global.getInt(resolver, SETTING_KEY, 0) + 1
++++        runCatching {
++++            Settings.Global.putInt(resolver, SETTING_KEY, next)
++++            EdgeLog.d("Sidebar request dispatched (#$next)")
++++        }.onFailure {
++++            EdgeLog.e("Sidebar request rejected by settings provider", it)
++++        }
++++    }
++++}
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
+++new file mode 100644
+++index 0000000..7fbe5b5
+++--- /dev/null
++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
+++@@ -0,0 +1,125 @@
++++package com.ziadzero.hyperedge.xposed.dock
++++
++++import android.content.Context
++++import android.database.ContentObserver
++++import android.os.Handler
++++import android.os.Looper
++++import android.provider.Settings
++++import com.ziadzero.hyperedge.xposed.EdgeLog
++++import com.ziadzero.hyperedge.xposed.HookRegistry
++++import com.ziadzero.hyperedge.xposed.Reflect
++++import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
++++import java.lang.ref.WeakReference
++++
++++/**
++++ * Security-center side of the native HyperOS sidebar ("侧边应用栏" / GlobalDock) action.
++++ *
++++ * HyperOS renders the sidebar inside `com.miui.securitycenter`. Its only entry point is
++++ * `com.miui.sidebar.ISidebarOverlay` exposed by
++++ * `com.miui.gamebooster.service.DockWindowManagerService`, guarded by
++++ * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which SystemUI does not
++++ * hold. This bridge therefore runs inside the security-center process: it observes the private
++++ * counter written by [DockSidebarActions] and calls the very same
++++ * `DockWindowManager.showSidebar()` that the launcher invokes on a real sidebar gesture.
++++ *
++++ * ROM-specific anchors (`ub.l0` / `L2`) are isolated here so a HyperOS update can be repaired by
++++ * touching this file only.
++++ */
++++internal object DockSidebarBridge {
++++
++++    private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
++++    private const val MANAGER_CLASS = "ub.l0"
++++    private const val SHOW_SIDEBAR_METHOD = "L2"
++++
++++    @Volatile private var serviceRef: WeakReference<Any>? = null
++++    @Volatile private var managerFieldName: String? = null
++++    @Volatile private var observer: ContentObserver? = null
++++
++++    fun installHooks(registry: HookRegistry, cl: ClassLoader) {
++++        val serviceClass = Reflect.findClass(SERVICE_CLASS, cl)
++++        if (serviceClass == null) {
++++            EdgeLog.e("DockSidebarBridge: $SERVICE_CLASS not found")
++++            return
++++        }
++++        val onCreate = serviceClass.declaredMethods
++++            .firstOrNull { it.name == "onCreate" && it.parameterCount == 0 }
++++        if (onCreate == null) {
++++            EdgeLog.e("DockSidebarBridge: $SERVICE_CLASS.onCreate not found")
++++            return
++++        }
++++        registry.hook("dock.onCreate", onCreate) { chain ->
++++            val result = chain.proceed()
++++            chain.thisObject?.let { service -> attach(service as? Context, service) }
++++            result
++++        }
++++        EdgeLog.i("DockSidebarBridge installed in security center")
++++    }
++++
++++    fun detach(context: Context?) {
++++        val current = observer ?: return
++++        observer = null
++++        runCatching { context?.contentResolver?.unregisterContentObserver(current) }
++++    }
++++
++++    private fun attach(context: Context?, service: Any) {
++++        serviceRef = WeakReference(service)
++++        if (context == null) return
++++        detach(context)
++++        runCatching {
++++            val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
++++                override fun onChange(selfChange: Boolean) {
++++                    showSidebar()
++++                }
++++            }
++++            context.contentResolver.registerContentObserver(
++++                Settings.Global.getUriFor(DockSidebarActions.SETTING_KEY),
++++                false,
++++                obs,
++++            )
++++            observer = obs
++++            EdgeLog.i("DockSidebarBridge observing ${DockSidebarActions.SETTING_KEY}")
++++        }.onFailure { EdgeLog.e("DockSidebarBridge observer registration failed", it) }
++++    }
++++
++++    private fun showSidebar() {
++++        val service = serviceRef?.get()
++++        if (service == null) {
++++            EdgeLog.e("DockSidebarBridge: dock service not attached yet")
++++            return
++++        }
++++        val fieldName = resolveManagerFieldName(service)
++++        if (fieldName == null) {
++++            EdgeLog.e("DockSidebarBridge: DockWindowManager field not found on ${service.javaClass.name}")
++++            return
++++        }
++++        val manager = runCatching {
++++            Reflect.findField(service.javaClass, fieldName)?.get(service)
++++        }.getOrNull()
++++        if (manager == null) {
++++            EdgeLog.e("DockSidebarBridge: DockWindowManager instance is null")
++++            return
++++        }
++++        runCatching { Reflect.callMethod(manager, SHOW_SIDEBAR_METHOD) }
++++            .onSuccess { EdgeLog.i("Sidebar shown through the native dock controller") }
++++            .onFailure { EdgeLog.e("DockSidebarBridge: showSidebar failed", it) }
++++    }
++++
++++    /**
++++     * Locates the `DockWindowManager` holder without trusting obfuscated field names: the field
++++     * whose declared type exposes a no-argument `showSidebar()`-shaped method is the one.
++++     */
++++    private fun resolveManagerFieldName(service: Any): String? {
++++        managerFieldName?.let { return it }
++++        for (field in service.javaClass.declaredFields) {
++++            val type = field.type
++++            if (type.name == MANAGER_CLASS ||
++++                type.declaredMethods.any { it.name == SHOW_SIDEBAR_METHOD && it.parameterCount == 0 }
++++            ) {
++++                runCatching { field.isAccessible = true }
++++                managerFieldName = field.name
++++                return field.name
++++            }
++++        }
++++        return null
++++    }
++++}
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
+++index 2e83b14..77eb59f 100644
+++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
+++@@ -488,6 +488,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
+++         EdgeAction.FLOATING_WINDOW -> "Freeform"
+++         EdgeAction.ONE_HANDED -> "One-Handed"
+++         EdgeAction.SPLIT_SCREEN -> "Split Screen"
++++        EdgeAction.SIDEBAR -> "Sidebar"
+++         EdgeAction.SCREEN_OFF -> "Screen Off"
+++         EdgeAction.SCREENSHOT -> "Screenshot"
+++         EdgeAction.LAUNCH_APP -> resolveAppLabel(pkg)
+++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
+++index 2fcab47..7a6e027 100644
+++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
+++@@ -8,6 +8,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
+++ import com.ziadzero.hyperedge.xposed.EdgeLog
+++ import com.ziadzero.hyperedge.xposed.HookRegistry
+++ import com.ziadzero.hyperedge.xposed.actions.AssistActions
++++import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
+++ import com.ziadzero.hyperedge.xposed.actions.MediaAndToolActions
+++ import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
+++ import com.ziadzero.hyperedge.xposed.actions.PanelController
+++@@ -72,6 +73,9 @@ internal object HyperActionExecutor {
+++                 EdgeAction.SPLIT_SCREEN -> PanelController.runAfterCollapse(mainHandler) {
+++                     NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
+++                 }
++++                EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
++++                    DockSidebarActions.requestSidebar(context)
++++                }
+++                 EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
+++                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
+++                 EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
+++diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
+++index 00fbd7d..d654d89 100644
+++--- a/app/src/main/res/values-ar/strings.xml
++++++ b/app/src/main/res/values-ar/strings.xml
+++@@ -158,6 +158,7 @@
+++     <string name="action_floating_window">نافذة عائمة</string>
+++     <string name="action_one_handed">وضع اليد الواحدة</string>
+++     <string name="action_split_screen">تقسيم الشاشة</string>
++++    <string name="action_sidebar">الشريط الجانبي</string>
+++     <string name="action_screen_off">قفل الشاشة</string>
+++     <string name="action_screenshot">لقطة شاشة</string>
+++     <string name="action_launch_app">فتح تطبيق</string>
+++diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+++index 617fb9c..51b6bbb 100644
+++--- a/app/src/main/res/values/strings.xml
++++++ b/app/src/main/res/values/strings.xml
+++@@ -158,6 +158,7 @@
+++     <string name="action_floating_window">Floating window</string>
+++     <string name="action_one_handed">One-handed mode</string>
+++     <string name="action_split_screen">Split screen</string>
++++    <string name="action_sidebar">Sidebar</string>
+++     <string name="action_screen_off">Lock screen</string>
+++     <string name="action_screenshot">Screenshot</string>
+++     <string name="action_launch_app">Open app</string>
+++diff --git a/app/src/main/resources/META-INF/xposed/scope.list b/app/src/main/resources/META-INF/xposed/scope.list
+++index c52e08b..709e22f 100644
+++--- a/app/src/main/resources/META-INF/xposed/scope.list
++++++ b/app/src/main/resources/META-INF/xposed/scope.list
+++@@ -1,3 +1,4 @@
+++ com.android.systemui
+++ com.miui.home
+++ com.mi.android.globallauncher
++++com.miui.securitycenter
+++diff --git a/docs/FORK.md b/docs/FORK.md
+++new file mode 100644
+++index 0000000..b665452
+++--- /dev/null
++++++ b/docs/FORK.md
+++@@ -0,0 +1,73 @@
++++# HyperEdge — 我们的分支（YG）
++++
++++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
++++上游是 HyperOS 边缘手势 LSPosed 模块（Kotlin + Jetpack Compose + libxposed API 102）。
++++
++++## 我们加了什么
++++
++++| 能力 | 说明 | 主要文件 |
++++| --- | --- | --- |
++++| **HyperOS 原生侧边栏动作** | 动作列表新增 `Sidebar`（`EdgeAction.SIDEBAR`），滑动即可呼出系统自带「侧边应用栏」 | `core/model/EdgeTypes.kt`、`ui/components/ActionMetadata.kt`、`xposed/actions/DockSidebarActions.kt`、`xposed/dock/DockSidebarBridge.kt` |
++++| 安全中心宿主支持 | 模块 scope 增加 `com.miui.securitycenter`，用于在侧边栏真正的宿主进程里调用原生入口 | `META-INF/xposed/scope.list`、`xposed/HyperEdgeModule.kt` |
++++| 上游同步工具 | `scripts/sync-upstream.sh` + 补丁归档，上游发版后一条命令合回来 | `scripts/`、`patches/` |
++++
++++## 上游同步流程（每次上游发新版时）
++++
++++```bash
++++# 一次性配置
++++git remote add upstream https://github.com/Ziadzero0/HyperEdge.git
++++git remote add origin  git@github.com:AbelDuan/HyperEdge.git   # 或 https + PAT
++++
++++# 每次同步
++++./scripts/sync-upstream.sh          # fetch upstream → rebase 我们的提交 → 跑单测
++++./gradlew assembleDebug             # 或交给 GitHub Actions
++++git push origin main --tags
++++```
++++
++++`sync-upstream.sh` 做的事：
++++
++++1. `git fetch upstream --tags`
++++2. `git rebase upstream/main`（我们的提交永远在最上面，冲突面最小）
++++3. `./gradlew testDebugUnitTest`（纯 JVM 单测，不需要设备）
++++4. 失败时保留现场：`git rebase --abort` 前会先把冲突详情打印出来
++++
++++### 冲突通常在哪儿
++++
++++我们的改动刻意做成了「加法」：新枚举值、新文件、`when` 分支多一行。上游改同样位置时冲突集中在这几处：
++++
++++- `EdgeAction` 枚举（新增动作会和上游新动作抢同一个 `when` 分支）
++++- `ActionMetadata.category/icon/accentColor/actionLabel`
++++- `HyperActionExecutor.execute()`
++++- `EdgeGestureIndicatorView.shortLabel()`
++++- `META-INF/xposed/scope.list`
++++
++++解决方式：保留上游的新增项，再把 `SIDEBAR` 那一行加回去即可。
++++
++++## 依赖 ROM 内部结构的部分
++++
++++侧边栏由安全中心渲染，SystemUI 没有绑定它的权限（`ACCESS_SECURITY_CENTER_PROVIDER` 只发给桌面与安全中心自己）。
++++因此链路是：
++++
++++```
++++SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request（SystemUI 持有 WRITE_SECURE_SETTINGS）
++++             → 安全中心内 DockSidebarBridge 的 ContentObserver
++++             → DockWindowManager.showSidebar()（与桌面手势走的同一条原生路径）
++++```
++++
++++`DockSidebarBridge` 里两处 ROM 锚点在文件头部集中声明：
++++
++++| 常量 | 当前值 | 含义 |
++++| --- | --- | --- |
++++| `MANAGER_CLASS` | `ub.l0` | `com.miui.dock.DockWindowManager`（R8 混淆名，逐版本可能变化） |
++++| `SHOW_SIDEBAR_METHOD` | `L2` | `void showSidebar()` |
++++
++++查找逻辑优先按「字段类型里存在无参 `showSidebar` 方法」识别，`MANAGER_CLASS` 只是同版本内的快速命中。
++++HyperOS 大版本更新后若日志出现 `DockWindowManager field not found`，按下面步骤修：
++++
++++```bash
++++# 1. 取系统安全中心
++++adb shell pm path com.miui.securitycenter
++++adb pull /product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk
++++# 2. 找 DockWindowManagerService，读它持有的 DockWindowManager 字段与 showSidebar 方法名
++++jadx --single-class com.miui.gamebooster.service.DockWindowManagerService MIUISecurityCenter.apk
++++```
+++diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
+++new file mode 100755
+++index 0000000..cd132fe
+++--- /dev/null
++++++ b/scripts/sync-upstream.sh
+++@@ -0,0 +1,66 @@
++++#!/usr/bin/env bash
++++# Rebase this fork's patches on top of the upstream HyperEdge release.
++++#
++++#   ./scripts/sync-upstream.sh            # fetch + rebase + unit tests
++++#   ./scripts/sync-upstream.sh --no-test  # skip the JVM test run
++++#
++++# Our commits always stay on top of upstream/main so a plain `git rebase` is
++++# enough; the only manual work is resolving the `when (EdgeAction)` branches
++++# documented in docs/FORK.md.
++++set -euo pipefail
++++
++++UPSTREAM_REMOTE="${UPSTREAM_REMOTE:-upstream}"
++++UPSTREAM_BRANCH="${UPSTREAM_BRANCH:-main}"
++++RUN_TESTS=1
++++[[ "${1:-}" == "--no-test" ]] && RUN_TESTS=0
++++
++++cd "$(dirname "$0")/.."
++++
++++if ! git remote get-url "$UPSTREAM_REMOTE" >/dev/null 2>&1; then
++++    echo "error: remote '$UPSTREAM_REMOTE' missing. Add it first:" >&2
++++    echo "  git remote add upstream https://github.com/Ziadzero0/HyperEdge.git" >&2
++++    exit 1
++++fi
++++
++++if [[ -n "$(git status --porcelain)" ]]; then
++++    echo "error: working tree is dirty, commit or stash first" >&2
++++    exit 1
++++fi
++++
++++echo "==> fetching $UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
++++git fetch "$UPSTREAM_REMOTE" --tags
++++
++++BEHIND="$(git rev-list --count HEAD.."$UPSTREAM_REMOTE/$UPSTREAM_BRANCH")"
++++AHEAD="$(git rev-list --count "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"..HEAD)"
++++echo "==> upstream is $BEHIND commit(s) ahead, our branch is $AHEAD commit(s) ahead"
++++
++++if [[ "$BEHIND" == "0" ]]; then
++++    echo "==> already up to date"
++++    exit 0
++++fi
++++
++++echo "==> rebasing our $AHEAD commit(s) onto $UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
++++if ! git rebase "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
++++    cat >&2 <<'EOF'
++++rebase stopped on conflicts.
++++
++++conflict map (see docs/FORK.md):
++++  core/model/EdgeTypes.kt                       keep upstream actions + re-add SIDEBAR("sidebar")
++++  ui/components/ActionMetadata.kt               re-add the four SIDEBAR branches
++++  xposed/systemui/HyperActionExecutor.kt        re-add the SIDEBAR branch
++++  xposed/overlay/EdgeGestureIndicatorView.kt    re-add "Sidebar" short label
++++  META-INF/xposed/scope.list                    keep com.miui.securitycenter
++++
++++resolve, then:  git add -A && git rebase --continue
++++give up with:   git rebase --abort
++++EOF
++++    exit 1
++++fi
++++
++++if [[ "$RUN_TESTS" == "1" ]]; then
++++    echo "==> running JVM unit tests"
++++    ./gradlew --no-daemon testDebugUnitTest
++++fi
++++
++++echo "==> done. HEAD is now on $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))"
++++echo "    next: ./gradlew assembleDebug && git push origin main --tags"
+++-- 
+++2.43.0
+++
 +diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
 +new file mode 100755
 +index 0000000..cd132fe
@@ -1323,9 +2258,6 @@ index 0000000..f971dcf
 ++
 ++echo "==> done. HEAD is now on $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))"
 ++echo "    next: ./gradlew assembleDebug && git push origin main --tags"
-+-- 
-+2.43.0
-+
 diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
 new file mode 100755
 index 0000000..cd132fe
@@ -1398,3 +2330,1421 @@ index 0000000..cd132fe
 +
 +echo "==> done. HEAD is now on $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))"
 +echo "    next: ./gradlew assembleDebug && git push origin main --tags"
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index e14a0de..002b12a 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -48,7 +48,7 @@
+ - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
+ - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+ 
+-## v1.5.0-yg.1 (fork)
++## v1.5.0 (fork)
+ 
+ ### New Features
+ - **Native HyperOS Sidebar action (`Sidebar`):** a swipe can now summon the system
+diff --git a/README.md b/README.md
+index 2c18a41..f06b356 100644
+--- a/README.md
++++ b/README.md
+@@ -14,7 +14,7 @@
+   <img src="https://img.shields.io/badge/libxposed-API%20102-0D84FF?style=flat-square" alt="libxposed API 102">
+   <a href="https://modules.lsposed.org/module/io.github.ziadzero0.hyperedge/"><img src="https://img.shields.io/badge/LSPosed%20Repo-Official-7B61FF?style=flat-square" alt="LSPosed Modules Repo"></a>
+   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4285F4?style=flat-square" alt="MIT License"></a>
+-  <a href="https://github.com/Ziadzero0/HyperEdge/releases"><img src="https://img.shields.io/badge/Release-Latest-16A34A?style=flat-square" alt="Latest Release"></a>
++  <a href="https://github.com/AbelDuan/HyperEdge/releases"><img src="https://img.shields.io/badge/Release-Latest-16A34A?style=flat-square" alt="Latest Release"></a>
+ </p>
+ 
+ ---
+@@ -58,9 +58,9 @@
+ 
+ ## Download & Setup
+ 
+-[![Download Latest APK](https://img.shields.io/github/v/release/Ziadzero0/HyperEdge?style=flat-square&label=Download&color=16A34A)](https://github.com/Ziadzero0/HyperEdge/releases/latest)
++[![Download Latest APK](https://img.shields.io/github/v/release/AbelDuan/HyperEdge?style=flat-square&label=Download&color=16A34A)](https://github.com/AbelDuan/HyperEdge/releases/latest)
+ 
+-1. Download and install the latest APK from [GitHub Releases](https://github.com/Ziadzero0/HyperEdge/releases/latest) or directly inside **Vector / LSPosed Store** via the official [LSPosed Modules Repo](https://modules.lsposed.org/module/io.github.ziadzero0.hyperedge/). *(If upgrading from v1.2.0 or earlier, uninstall `com.ziadzero.hyperedge` first since the package ID changed to `io.github.ziadzero0.hyperedge`.)*
++1. Download and install the latest APK from [GitHub Releases](https://github.com/AbelDuan/HyperEdge/releases/latest) or directly inside **Vector / LSPosed Store** via the official [LSPosed Modules Repo](https://modules.lsposed.org/module/io.github.ziadzero0.hyperedge/). *(If upgrading from v1.2.0 or earlier, uninstall `com.ziadzero.hyperedge` first since the package ID changed to `io.github.ziadzero0.hyperedge`.)*
+ 2. Enable **HyperEdge** in your **libxposed API 102** manager (e.g. [**Vector**](https://github.com/JingMatrix/Vector) or modern LSPosed) and verify its static scope targets:
+    - **System UI** (`com.android.systemui`)
+    - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 2e44087..a12a3fb 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+ val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+ val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
+ 
+-val appVersionName = providers.gradleProperty("versionName").orElse("1.5.0-yg.1").get()
+-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 105001
++val appVersionName = providers.gradleProperty("versionName").orElse("1.5.0").get()
++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 105000
+ 
+ android {
+     namespace = "com.ziadzero.hyperedge"
+diff --git a/patches/0001-hyperos-sidebar-and-sdk37.patch b/patches/0001-hyperos-sidebar-and-sdk37.patch
+index fe30129..7fd5370 100644
+--- a/patches/0001-hyperos-sidebar-and-sdk37.patch
++++ b/patches/0001-hyperos-sidebar-and-sdk37.patch
+@@ -1,8 +1,8 @@
+ diff --git a/CHANGELOG.md b/CHANGELOG.md
+-index 04778c3..f6fa125 100644
++index 04778c3..e14a0de 100644
+ --- a/CHANGELOG.md
+ +++ b/CHANGELOG.md
+-@@ -47,3 +47,21 @@
++@@ -47,3 +47,28 @@
+  - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
+  - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
+  - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+@@ -18,6 +18,13 @@ index 04778c3..f6fa125 100644
+ +- **Security center host scope:** `com.miui.securitycenter` (all of its processes) is now part of
+ +  the module scope so the bridge can live where the sidebar is actually rendered.
+ +
+++### Fixes (fork, after device verification)
+++- **Panel placement:** the action now expands the real sidebar panel with the geometry the stock
+++  launcher uses (16dp × 35dp bar, 13dp inset, 105dp from top, 5dp radius) on the edge the gesture
+++  came from, instead of a hardcoded 6×135 box. `showSidebar()` and `hideOrShowSidebar()` are both
+++  unsuitable: the first bails out in swipe-gesture summon mode, the second only reveals the small
+++  trigger bar.
+++
+ +### Fork Maintenance
+ +- **Built against Android 17 (SDK 37):** `compileSdk 37`, `minSdk 35`, `targetSdk 37` — older APK
+ +  targets are silently skipped by LSPosed on HyperOS 3.
+@@ -262,10 +269,10 @@ index 5055651..24446dc 100644
+          private const val KEY_TARGET_PKG = "hyperedge.targetPkg"
+ diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
+ new file mode 100644
+-index 0000000..cfd207a
++index 0000000..0237050
+ --- /dev/null
+ +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
+-@@ -0,0 +1,37 @@
++@@ -0,0 +1,47 @@
+ +package com.ziadzero.hyperedge.xposed.actions
+ +
+ +import android.content.Context
+@@ -292,12 +299,22 @@ index 0000000..cfd207a
+ +    /** Global settings key polled by the security-center bridge; only the counter value matters. */
+ +    const val SETTING_KEY = "hyperedge_sidebar_request"
+ +
+-+    fun requestSidebar(context: Context) {
+++    /** Screen-space touch that opened the gesture; the bridge uses X to pick the edge. */
+++    const val ANCHOR_X_KEY = "hyperedge_sidebar_anchor_x"
+++    const val ANCHOR_KEY = "hyperedge_sidebar_anchor_y"
+++
+++    fun requestSidebar(context: Context, anchorX: Float? = null, anchorY: Float? = null) {
+ +        val resolver = context.contentResolver
+ +        val next = Settings.Global.getInt(resolver, SETTING_KEY, 0) + 1
+ +        runCatching {
+++            if (anchorY != null && anchorY > 0f) {
+++                Settings.Global.putInt(resolver, ANCHOR_KEY, anchorY.toInt())
+++            }
+++            if (anchorX != null && anchorX >= 0f) {
+++                Settings.Global.putInt(resolver, ANCHOR_X_KEY, anchorX.toInt())
+++            }
+ +            Settings.Global.putInt(resolver, SETTING_KEY, next)
+-+            EdgeLog.d("Sidebar request dispatched (#$next)")
+++            EdgeLog.d("Sidebar request dispatched (#$next, anchor=${anchorX?.toInt() ?: -1},${anchorY?.toInt() ?: -1})")
+ +        }.onFailure {
+ +            EdgeLog.e("Sidebar request rejected by settings provider", it)
+ +        }
+@@ -305,10 +322,10 @@ index 0000000..cfd207a
+ +}
+ diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
+ new file mode 100644
+-index 0000000..7fbe5b5
++index 0000000..32a44ac
+ --- /dev/null
+ +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
+-@@ -0,0 +1,125 @@
++@@ -0,0 +1,259 @@
+ +package com.ziadzero.hyperedge.xposed.dock
+ +
+ +import android.content.Context
+@@ -329,23 +346,48 @@ index 0000000..7fbe5b5
+ + * `com.miui.sidebar.ISidebarOverlay` exposed by
+ + * `com.miui.gamebooster.service.DockWindowManagerService`, guarded by
+ + * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which SystemUI does not
+-+ * hold. This bridge therefore runs inside the security-center process: it observes the private
+-+ * counter written by [DockSidebarActions] and calls the very same
+-+ * `DockWindowManager.showSidebar()` that the launcher invokes on a real sidebar gesture.
+++ * hold. This bridge therefore runs inside the security-center process, observes the private
+++ * counter written by [DockSidebarActions] and replays the launcher's own call on the overlay
+++ * binder.
+++ *
+++ * What the native gesture does (captured from a real swipe on HyperOS 3 / Android 17):
+++ *
+++ * ```
+++ * showNewDockFromLauncher x:1127 y:346 w:52 h:115 r:17   isLeft:false   // right edge
+++ * showNewDockFromLauncher x:45   y:351 w:52 h:115 r:17   isLeft:true    // left edge
+++ * ```
+ + *
+-+ * ROM-specific anchors (`ub.l0` / `L2`) are isolated here so a HyperOS update can be repaired by
+-+ * touching this file only.
+++ * That is a 16dp × 35dp anchor bar inset 13dp from the edge, 105dp from the top, at density 3.28.
+++ * `DockWindowManager.hideOrShowSidebar()` is *not* used: it only toggles the visibility of the
+++ * already-built container (which surfaces the small trigger bar, not the panel) and returns early
+++ * whenever the wrapper already exists.
+++ *
+++ * ROM-specific anchors are declared here so a HyperOS update can be repaired by touching this
+++ * file only.
+ + */
+ +internal object DockSidebarBridge {
+ +
+ +    private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
+-+    private const val MANAGER_CLASS = "ub.l0"
+-+    private const val SHOW_SIDEBAR_METHOD = "L2"
+++    private const val OVERLAY_BINDER_TYPE = "SidebarOverlayBinder"
+++    private const val PREPARE_METHOD = "K"
+++    private const val EXPAND_METHOD = "q7"
+++    private const val IS_SHOWN_METHOD = "C1"
+++    private const val PREPARE_DELAY_MS = 260L
+++    private const val VERIFY_DELAY_MS = 520L
+++    private const val MAX_EXPAND_ATTEMPTS = 2
+++
+++    // Anchor bar geometry measured from the stock launcher call at density 3.28.
+++    private const val ANCHOR_MARGIN_DP = 13f
+++    private const val ANCHOR_WIDTH_DP = 16f
+++    private const val ANCHOR_HEIGHT_DP = 35f
+++    private const val ANCHOR_TOP_DP = 105f
+++    private const val ANCHOR_RADIUS_DP = 5f
+ +
+ +    @Volatile private var serviceRef: WeakReference<Any>? = null
+-+    @Volatile private var managerFieldName: String? = null
+ +    @Volatile private var observer: ContentObserver? = null
+ +
+++    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+++
+ +    fun installHooks(registry: HookRegistry, cl: ClassLoader) {
+ +        val serviceClass = Reflect.findClass(SERVICE_CLASS, cl)
+ +        if (serviceClass == null) {
+@@ -363,9 +405,40 @@ index 0000000..7fbe5b5
+ +            chain.thisObject?.let { service -> attach(service as? Context, service) }
+ +            result
+ +        }
+++        installLauncherTraceHook(registry, serviceClass)
+ +        EdgeLog.i("DockSidebarBridge installed in security center")
+ +    }
+ +
+++    /**
+++     * Read-only trace of the launcher's own expand call, so the system placement arguments stay
+++     * observable on a device where the native gesture is available. Logs only; the call proceeds
+++     * untouched.
+++     */
+++    private fun installLauncherTraceHook(registry: HookRegistry, serviceClass: Class<*>) {
+++        val binderClass = runCatching {
+++            Class.forName(serviceClass.name + "\$" + OVERLAY_BINDER_TYPE, false, serviceClass.classLoader)
+++        }.getOrNull()
+++        if (binderClass == null) {
+++            EdgeLog.e("DockSidebarBridge: $OVERLAY_BINDER_TYPE class not found for tracing")
+++            return
+++        }
+++        val expand = binderClass.declaredMethods.firstOrNull { method ->
+++            method.parameterCount == 5 && method.parameterTypes.all { it == java.lang.Integer.TYPE }
+++        }
+++        if (expand == null) {
+++            EdgeLog.e("DockSidebarBridge: launcher expand method not found")
+++            return
+++        }
+++        registry.hook("dock.launcherExpand", expand) { chain ->
+++            val args = chain.args
+++            EdgeLog.i(
+++                "Launcher sidebar expand: x=${args.getOrNull(0)} y=${args.getOrNull(1)} " +
+++                    "w=${args.getOrNull(2)} h=${args.getOrNull(3)} r=${args.getOrNull(4)}"
+++            )
+++            chain.proceed()
+++        }
+++    }
+++
+ +    fun detach(context: Context?) {
+ +        val current = observer ?: return
+ +        observer = null
+@@ -377,7 +450,7 @@ index 0000000..7fbe5b5
+ +        if (context == null) return
+ +        detach(context)
+ +        runCatching {
+-+            val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
+++            val obs = object : ContentObserver(mainHandler) {
+ +                override fun onChange(selfChange: Boolean) {
+ +                    showSidebar()
+ +                }
+@@ -398,41 +471,119 @@ index 0000000..7fbe5b5
+ +            EdgeLog.e("DockSidebarBridge: dock service not attached yet")
+ +            return
+ +        }
+-+        val fieldName = resolveManagerFieldName(service)
+-+        if (fieldName == null) {
+-+            EdgeLog.e("DockSidebarBridge: DockWindowManager field not found on ${service.javaClass.name}")
+-+            return
+-+        }
+-+        val manager = runCatching {
+-+            Reflect.findField(service.javaClass, fieldName)?.get(service)
+-+        }.getOrNull()
+-+        if (manager == null) {
+-+            EdgeLog.e("DockSidebarBridge: DockWindowManager instance is null")
+++        val binder = resolveOverlayBinder(service)
+++        if (binder == null) {
+++            EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} field not found on ${service.javaClass.name}")
+ +            return
+ +        }
+-+        runCatching { Reflect.callMethod(manager, SHOW_SIDEBAR_METHOD) }
+-+            .onSuccess { EdgeLog.i("Sidebar shown through the native dock controller") }
+-+            .onFailure { EdgeLog.e("DockSidebarBridge: showSidebar failed", it) }
+++        val bounds = anchorBounds(service)
+++        val prepared = runCatching { Reflex.callNoArgBoolean(binder, PREPARE_METHOD) }.getOrNull()
+++        EdgeLog.i("Sidebar prepare canShow=$prepared bounds=${bounds.contentToString()}")
+++        mainHandler.postDelayed({ expand(binder, bounds, 1) }, PREPARE_DELAY_MS)
+ +    }
+ +
+ +    /**
+-+     * Locates the `DockWindowManager` holder without trusting obfuscated field names: the field
+-+     * whose declared type exposes a no-argument `showSidebar()`-shaped method is the one.
+++     * Expands the panel exactly like the stock gesture, then verifies through
+++     * `isNewDockShowing()`; a cold process swallows the first expand (the wrapper is still being
+++     * built), so it is retried once.
+ +     */
+-+    private fun resolveManagerFieldName(service: Any): String? {
+-+        managerFieldName?.let { return it }
+-+        for (field in service.javaClass.declaredFields) {
+-+            val type = field.type
+-+            if (type.name == MANAGER_CLASS ||
+-+                type.declaredMethods.any { it.name == SHOW_SIDEBAR_METHOD && it.parameterCount == 0 }
+-+            ) {
+-+                runCatching { field.isAccessible = true }
+-+                managerFieldName = field.name
+-+                return field.name
+++    private fun expand(binder: Any, bounds: IntArray, attempt: Int) {
+++        val radius = (ANCHOR_RADIUS_DP * densityOf(serviceRef?.get())).toInt().coerceAtLeast(1)
+++        runCatching { Reflex.callExpand(binder, EXPAND_METHOD, bounds, radius) }
+++            .onFailure { EdgeLog.e("DockSidebarBridge: expand failed", it) }
+++            .onSuccess { EdgeLog.i("Sidebar expand attempt=$attempt") }
+++
+++        mainHandler.postDelayed({
+++            val shown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD) }.getOrNull()
+++            if (shown == false && attempt < MAX_EXPAND_ATTEMPTS) {
+++                EdgeLog.i("Sidebar not visible yet, expanding again")
+++                expand(binder, bounds, attempt + 1)
+++            } else if (shown == true) {
+++                EdgeLog.i("Sidebar is on screen")
+ +            }
+++        }, VERIFY_DELAY_MS)
+++    }
+++
+++    /**
+++     * Anchor bar on the edge the gesture came from, at the height the finger was.
+++     *
+++     * The stock launcher always passes its own handle slot (y = 105dp) because the native gesture
+++     * starts on that handle. HyperEdge gestures can start anywhere on the edge, so the bar follows
+++     * the touch: the dock manager anchors the panel on the *center* of this rectangle.
+++     */
+++    private fun anchorBounds(service: Any): IntArray {
+++        val context = service as? Context ?: return intArrayOf(45, 346, 52, 115)
+++        val metrics = context.resources.displayMetrics
+++        val density = metrics.density
+++        val screenWidth = metrics.widthPixels
+++        val screenHeight = metrics.heightPixels
+++        val resolver = context.contentResolver
+++        val anchorX = Settings.Global.getInt(resolver, DockSidebarActions.ANCHOR_X_KEY, -1)
+++        val anchorY = Settings.Global.getInt(resolver, DockSidebarActions.ANCHOR_KEY, -1)
+++        val fromLeftEdge = anchorX < 0 || anchorX < screenWidth / 2
+++        val margin = (ANCHOR_MARGIN_DP * density).toInt()
+++        val width = (ANCHOR_WIDTH_DP * density).toInt().coerceAtLeast(1)
+++        val height = (ANCHOR_HEIGHT_DP * density).toInt().coerceAtLeast(1)
+++        val fallbackCenterY = (ANCHOR_TOP_DP * density).toInt() + height / 2
+++        val centerY = if (anchorY in 1 until screenHeight) anchorY else fallbackCenterY
+++        val top = (centerY - height / 2).coerceIn(0, (screenHeight - height).coerceAtLeast(0))
+++        val x = if (fromLeftEdge) margin else (screenWidth - margin - width).coerceAtLeast(0)
+++        return intArrayOf(x, top, width, height)
+++    }
+++
+++    private fun densityOf(service: Any?): Float {
+++        val context = service as? Context ?: return 3f
+++        return context.resources.displayMetrics.density
+++    }
+++
+++    /** The `SidebarOverlayBinder` (a service field) is what the launcher talks to. */
+++    private fun resolveOverlayBinder(service: Any): Any? {
+++        for (field in service.javaClass.declaredFields) {
+++            if (!field.type.simpleName.contains(OVERLAY_BINDER_TYPE, ignoreCase = true)) continue
+++            runCatching { field.isAccessible = true }
+++            val value = runCatching { field.get(service) }.getOrNull()
+++            if (value != null) return value
+ +        }
+ +        return null
+ +    }
+++
+++    /** Thin reflection helpers for the obfuscated AIDL shim above. */
+++    private object Reflex {
+++
+++        fun callNoArgBoolean(target: Any, name: String): Boolean {
+++            for (method in methods(target)) {
+++                if (method.name == name && method.parameterCount == 0 &&
+++                    method.returnType == java.lang.Boolean.TYPE
+++                ) {
+++                    method.isAccessible = true
+++                    return method.invoke(target) as? Boolean ?: false
+++                }
+++            }
+++            throw NoSuchMethodException("${target.javaClass.name}.$name()")
+++        }
+++
+++        fun callExpand(target: Any, name: String, bounds: IntArray, radius: Int) {
+++            for (method in methods(target)) {
+++                val types = method.parameterTypes
+++                if (method.name == name && types.size == 5 && types.all { it == java.lang.Integer.TYPE }) {
+++                    method.isAccessible = true
+++                    method.invoke(target, bounds[0], bounds[1], bounds[2], bounds[3], radius)
+++                    return
+++                }
+++            }
+++            throw NoSuchMethodException("${target.javaClass.name}.$name(int x5)")
+++        }
+++
+++        private fun methods(target: Any): List<java.lang.reflect.Method> {
+++            val result = ArrayList<java.lang.reflect.Method>()
+++            var cursor: Class<*>? = target.javaClass
+++            while (cursor != null) {
+++                result.addAll(cursor.declaredMethods)
+++                cursor = cursor.superclass
+++            }
+++            return result
+++        }
+++    }
+ +}
+ diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
+ index 2e83b14..77eb59f 100644
+@@ -447,7 +598,7 @@ index 2e83b14..77eb59f 100644
+          EdgeAction.SCREENSHOT -> "Screenshot"
+          EdgeAction.LAUNCH_APP -> resolveAppLabel(pkg)
+ diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
+-index 2fcab47..7a6e027 100644
++index 2fcab47..fa82d07 100644
+ --- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
+ +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
+ @@ -8,6 +8,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
+@@ -458,16 +609,62 @@ index 2fcab47..7a6e027 100644
+  import com.ziadzero.hyperedge.xposed.actions.MediaAndToolActions
+  import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
+  import com.ziadzero.hyperedge.xposed.actions.PanelController
+-@@ -72,6 +73,9 @@ internal object HyperActionExecutor {
++@@ -46,7 +47,13 @@ internal object HyperActionExecutor {
++         MediaAndToolActions.unregisterTorchTracker(context)
++     }
++ 
++-    fun execute(context: Context, action: EdgeAction, appPackage: String? = null) {
+++    fun execute(
+++        context: Context,
+++        action: EdgeAction,
+++        appPackage: String? = null,
+++        anchorX: Float? = null,
+++        anchorY: Float? = null,
+++    ) {
++         if (action == EdgeAction.NONE) return
++         EdgeLog.safeRun("Execute.${action.id}") {
++             when (action) {
++@@ -72,6 +79,9 @@ internal object HyperActionExecutor {
+                  EdgeAction.SPLIT_SCREEN -> PanelController.runAfterCollapse(mainHandler) {
+                      NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
+                  }
+ +                EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
+-+                    DockSidebarActions.requestSidebar(context)
+++                    DockSidebarActions.requestSidebar(context, anchorX, anchorY)
+ +                }
+                  EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
+                  EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
+                  EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
++index 8e486e2..b8b909e 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
++@@ -79,6 +79,8 @@ internal object SystemUiGestureStubHost {
++     @Volatile private var currentForegroundPackage: String? = null
++     @Volatile private var cachedGlobalConfig: EdgeConfig? = null
++     @Volatile private var cachedFgKey: String? = "__unset__"
+++    @Volatile private var lastTouchRawY: Float = 0f
+++    @Volatile private var lastTouchRawX: Float = 0f
++     @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
++ 
++     private var activeStreamConfig: EdgeConfig = EdgeConfig()
++@@ -110,7 +112,7 @@ internal object SystemUiGestureStubHost {
++ 
++             override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
++                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
++-                HyperActionExecutor.execute(ctx, action, appPackage)
+++                HyperActionExecutor.execute(ctx, action, appPackage, lastTouchRawX, lastTouchRawY)
++             }
++ 
++             override fun onHapticReady(anchorView: View?) {
++@@ -595,6 +597,8 @@ internal object SystemUiGestureStubHost {
++ 
++         override fun onTouchEvent(event: MotionEvent): Boolean {
++             val action = event.actionMasked
+++            if (event.rawY > 0f) lastTouchRawY = event.rawY
+++            if (event.rawX > 0f) lastTouchRawX = event.rawX
++             val (screenW, screenH) = currentScreenSize(this)
++             val res = resources
++             val density = res.displayMetrics.density
+ diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
+ index 00fbd7d..d654d89 100644
+ --- a/app/src/main/res/values-ar/strings.xml
+@@ -503,10 +700,10 @@ index c52e08b..709e22f 100644
+ +com.miui.securitycenter
+ diff --git a/docs/FORK.md b/docs/FORK.md
+ new file mode 100644
+-index 0000000..22d630c
++index 0000000..341544d
+ --- /dev/null
+ +++ b/docs/FORK.md
+-@@ -0,0 +1,118 @@
++@@ -0,0 +1,148 @@
+ +# HyperEdge — 我们的分支（YG）
+ +
+ +本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
+@@ -558,17 +755,44 @@ index 0000000..22d630c
+ +因此链路是：
+ +
+ +```
+-+SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request（SystemUI 持有 WRITE_SECURE_SETTINGS）
+++SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request + 触点 X
+ +             → 安全中心内 DockSidebarBridge 的 ContentObserver
+-+             → DockWindowManager.showSidebar()（与桌面手势走的同一条原生路径）
+++             → ISidebarOverlay.K() 准备 → q7(官方锚条矩形) 展开（与桌面手势同一条调用）
+ +```
+ +
+ +`DockSidebarBridge` 里两处 ROM 锚点在文件头部集中声明：
+ +
+ +| 常量 | 当前值 | 含义 |
+ +| --- | --- | --- |
+-+| `MANAGER_CLASS` | `ub.l0` | `com.miui.dock.DockWindowManager`（R8 混淆名，逐版本可能变化） |
+-+| `SHOW_SIDEBAR_METHOD` | `L2` | `void showSidebar()` |
+++| `SERVICE_CLASS` | `com.miui.gamebooster.service.DockWindowManagerService` | 侧边栏宿主服务（`com.miui.securitycenter.remote` 进程） |
+++| `OVERLAY_BINDER_TYPE` | `SidebarOverlayBinder` | 服务里持有 `ISidebarOverlay` 实现的字段（按类型名匹配，不认混淆字段名） |
+++| `PREPARE_METHOD` | `K` | `boolean canShowNewDock()`，准备侧边栏容器 |
+++| `EXPAND_METHOD` | `q7` | `void showNewDockSidebar(int x, int y, int w, int h, int radius)`，展开面板 |
+++| `IS_SHOWN_METHOD` | `C1` | `boolean isNewDockShowing()`，展开后复核 |
+++| `ANCHOR_*_DP` | 13 / 16 / 35 / 105 / 5 | 官方锚条几何：贴边 13dp、宽 16dp、高 35dp、距顶 105dp、圆角 5dp |
+++
+++**官方手势的真实调用**（在本机 HyperOS 3 / Android 17 上抓到的两组，density 3.28）：
+++
+++```
+++右边缘：showNewDockFromLauncher x:1127 y:346 w:52 h:115 r:17   isLeft:false
+++左边缘：showNewDockFromLauncher x:45   y:351 w:52 h:115 r:17   isLeft:true
+++```
+++
+++换算成 dp 就是上表的几何；左右由 `x < 屏宽/2` 决定（`y2.o(x, ctx)`）。
+++我们把手势触点的 X 传进桥接，用它选边，因此从哪边滑就从哪边弹。
+++
+++**不要用 `DockWindowManager.showSidebar()`（`ub.l0.L2`）**：它开头就判断
+++`toolbox_invocation_method == SIDEBAR || dockType == 1`，侧滑手势模式（默认）下直接 return。
+++**也不要用 `hideOrShowSidebar()`（`L0`）**：它只切换已存在容器的可见性，效果是露出那条
+++"触发小白条"而不是完整面板，而且 `V0()` 为真时立刻 return。
+++
+++面板的锚点矩形 `(x, y, w, h)` 取顺序：
+++
+++1. `WindowManagerGlobal.mViews` 里类名含 `DockAssistant` 的窗口（侧边条本体）的屏幕坐标与尺寸；
+++2. `Settings.Secure.sidebar_bounds` 里记录的触摸区（`[{"l":0,"t":368,"r":6,"b":503}]`）；
+++3. 兜底：左边缘、纵向居中、`40dp × 屏幕高 1/4`。
+++
+++`radius` 取 `min(w, h) / 4`，只影响展开动画的圆角。
+ +
+ +查找逻辑优先按「字段类型里存在无参 `showSidebar` 方法」识别，`MANAGER_CLASS` 只是同版本内的快速命中。
+ +HyperOS 大版本更新后若日志出现 `DockWindowManager field not found`，按下面步骤修：
+@@ -620,70 +844,25 @@ index 0000000..22d630c
+ +
+ +## 补丁归档
+ +
+-+`patches/0001-*.patch` 是「上游 + 我们的功能」的单个补丁，可在不改 git 历史的机器上重放：
+++`patches/0001-hyperos-sidebar-and-sdk37.patch` 是「上游 v1.4.0 → 我们」的完整 diff（含 SDK 37 构建目标），
+++可在不改 git 历史的机器上重放：
+ +
+ +```bash
+-+git am patches/0001-*.patch
+++git apply patches/0001-hyperos-sidebar-and-sdk37.patch
+++# 或者直接：
+++./scripts/sync-upstream.sh
+ +```
+-diff --git a/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
++diff --git a/patches/0001-hyperos-sidebar-and-sdk37.patch b/patches/0001-hyperos-sidebar-and-sdk37.patch
+ new file mode 100644
+-index 0000000..f971dcf
++index 0000000..fe30129
+ --- /dev/null
+-+++ b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
+-@@ -0,0 +1,695 @@
+-+From 0ce589282f7f291010ed0e8392d04986dbce47a9 Mon Sep 17 00:00:00 2001
+-+From: Abel Duan <32724782+AbelDuan@users.noreply.github.com>
+-+Date: Fri, 11 Dec 2026 14:33:25 +0800
+-+Subject: [PATCH] feat(sidebar): summon the native HyperOS sidebar + upstream
+-+ sync workflow
+-+
+-+Actions
+-+- New `Sidebar` action (EdgeAction.SIDEBAR) in the SYSTEM group with its own icon, label
+-+  (en/ar), accent and gesture-indicator caption.
+-+
+-+Call path
+-+- The sidebar is rendered by com.miui.securitycenter; its binder
+-+  (com.miui.sidebar.ISidebarOverlay on DockWindowManagerService) is guarded by
+-+  ACCESS_SECURITY_CENTER_PROVIDER, which only the launcher and security center hold.
+-+- SystemUI does hold WRITE_SECURE_SETTINGS, so DockSidebarActions bumps a private
+-+  Settings.Global counter, DockSidebarBridge (running inside the security-center process,
+-+  including the .remote process that hosts the dock service) observes it and calls the native
+-+  DockWindowManager.showSidebar(). Same code path as a launcher swipe, no faked gestures.
+-+
+-+Hosts
+-+- com.miui.securitycenter added to the module scope and prepared per process.
+-+
+-+Maintenance for upstream releases
+-+- docs/FORK.md: call chain, ROM anchors (ub.l0 / L2), rebase conflict map.
+-+- scripts/sync-upstream.sh: fetch upstream -> rebase -> JVM unit tests.
+-+---
+-+ CHANGELOG.md                                  |  16 +++
+-+ README.md                                     |   6 +-
+-+ app/build.gradle.kts                          |   6 +-
+-+ .../hyperedge/core/model/EdgeTypes.kt         |   1 +
+-+ .../hyperedge/ui/components/ActionMetadata.kt |   6 +-
+-+ .../hyperedge/ui/components/HyperIcons.kt     |  32 +++++
+-+ .../hyperedge/xposed/HyperEdgeModule.kt       |  28 +++-
+-+ .../xposed/actions/DockSidebarActions.kt      |  37 ++++++
+-+ .../xposed/dock/DockSidebarBridge.kt          | 125 ++++++++++++++++++
+-+ .../overlay/EdgeGestureIndicatorView.kt       |   1 +
+-+ .../xposed/systemui/HyperActionExecutor.kt    |   4 +
+-+ app/src/main/res/values-ar/strings.xml        |   1 +
+-+ app/src/main/res/values/strings.xml           |   1 +
+-+ .../main/resources/META-INF/xposed/scope.list |   1 +
+-+ docs/FORK.md                                  |  73 ++++++++++
+-+ scripts/sync-upstream.sh                      |  66 +++++++++
+-+ 16 files changed, 396 insertions(+), 8 deletions(-)
+-+ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
+-+ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
+-+ create mode 100644 docs/FORK.md
+-+ create mode 100755 scripts/sync-upstream.sh
+-+
+++++ b/patches/0001-hyperos-sidebar-and-sdk37.patch
++@@ -0,0 +1,1400 @@
+ +diff --git a/CHANGELOG.md b/CHANGELOG.md
+-+index 04778c3..3df8dba 100644
+++index 04778c3..f6fa125 100644
+ +--- a/CHANGELOG.md
+ ++++ b/CHANGELOG.md
+-+@@ -47,3 +47,19 @@
+++@@ -47,3 +47,21 @@
+ + - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
+ + - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
+ + - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+@@ -700,6 +879,8 @@ index 0000000..f971dcf
+ ++  the module scope so the bridge can live where the sidebar is actually rendered.
+ ++
+ ++### Fork Maintenance
++++- **Built against Android 17 (SDK 37):** `compileSdk 37`, `minSdk 35`, `targetSdk 37` — older APK
++++  targets are silently skipped by LSPosed on HyperOS 3.
+ ++- `scripts/sync-upstream.sh` rebases this fork onto `upstream/main` and runs the JVM test suite.
+ ++- `docs/FORK.md` documents the conflict map and the ROM-specific obfuscated anchors
+ ++  (`ub.l0` / `L2`) that a HyperOS update may require.
+@@ -728,10 +909,10 @@ index 0000000..f971dcf
+ + - **Live Diagnostics, Rootless Restart & Strict Scope:** Actionable health banners explain missing scopes (with 1-tap `requestScope`), pending restarts, stale updates (with flicker-free **Hot Reload**), or 3-button nav blockers; active `SystemUI` & `Launcher` processes support rootless restart, strict `staticScope=true` (never touches `System Framework`), and a copyable Diagnostics screen.
+ + - **Live 1:1 Edge Preview & Update Checker:** Adjust handle width, height, position, opacity, screen-width `%` swipe distances (`8%–45%` / `20%–80%`), `15°–65°` diagonal angle, vibration, and swipe labels with direct edge preview, plus a lightweight check-only GitHub release notifier (with optional Beta channel).
+ +diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+-+index 64b881d..041429a 100644
+++index 64b881d..2e44087 100644
+ +--- a/app/build.gradle.kts
+ ++++ b/app/build.gradle.kts
+-+@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+++@@ -20,21 +20,21 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+ + val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
+ + val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
+ + 
+@@ -742,7 +923,15 @@ index 0000000..f971dcf
+ + 
+ + android {
+ +     namespace = "com.ziadzero.hyperedge"
+-+@@ -34,7 +34,7 @@ android {
+++-    compileSdk = 36
++++    compileSdk = 37
+++ 
+++     defaultConfig {
+++         applicationId = "io.github.ziadzero0.hyperedge"
+++-        minSdk = 33
+++-        targetSdk = 36
++++        minSdk = 35
++++        targetSdk = 37
+ +         versionCode = appVersionCode
+ +         versionName = appVersionName
+ + 
+@@ -1174,10 +1363,10 @@ index 0000000..f971dcf
+ ++com.miui.securitycenter
+ +diff --git a/docs/FORK.md b/docs/FORK.md
+ +new file mode 100644
+-+index 0000000..b665452
+++index 0000000..22d630c
+ +--- /dev/null
+ ++++ b/docs/FORK.md
+-+@@ -0,0 +1,73 @@
+++@@ -0,0 +1,118 @@
+ ++# HyperEdge — 我们的分支（YG）
+ ++
+ ++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
+@@ -1251,6 +1440,752 @@ index 0000000..f971dcf
+ ++# 2. 找 DockWindowManagerService，读它持有的 DockWindowManager 字段与 showSidebar 方法名
+ ++jadx --single-class com.miui.gamebooster.service.DockWindowManagerService MIUISecurityCenter.apk
+ ++```
++++
++++## 构建目标
++++
++++| 项 | 值 | 原因 |
++++| --- | --- | --- |
++++| `compileSdk` | 37 | 对齐本机 Android 17 |
++++| `minSdk` | 35 | 低于 35 的模块在本机 LSPosed 会被静默跳过 |
++++| `targetSdk` | 37 | 同上；低于 37 时 logcat 里连模块横幅都没有 |
++++
++++这意味着本 fork 的 APK 只能装在 Android 15+ 上，与上游（minSdk 33）不同。若将来要给旧设备出包，
++++在这三项上做一次 `flavor` 即可，功能代码无需改动。
++++
++++## 安装与生效
++++
++++```bash
++++# 1. 安装（覆盖安装即可，签名与上游一致时保留数据）
++++adb install -r app-debug.apk
++++
++++# 2. 让模块注入到侧边栏宿主的进程
++++#    staticScope=true 已把 com.miui.securitycenter 写进 scope，无需手动勾选；
++++#    但已在运行的安全中心进程不会自动带上 hook，需要重启这两个进程：
++++adb shell am force-stop com.miui.securitycenter
++++adb shell am force-stop com.android.systemui
++++
++++# 3. 验证
++++adb shell logcat -d | grep -E "DockSidebarBridge|Loaded HyperEdge|Hooking SecurityCenter"
++++#   期望看到：Hooking SecurityCenter (native sidebar bridge)
++++#             DockSidebarBridge observing hyperedge_sidebar_request
++++```
++++
++++动作列表里选 `Sidebar` 后滑动边缘即可；呼出失败时按顺序查：
++++
++++1. `logcat | grep DockSidebarBridge` —— 有 `dock service not attached yet` 说明安全中心进程没被注入，
++++   杀死进程重试（即上面第 2 步）。
++++2. `DockWindowManager field not found` —— ROM 锚点变了，按上一节重新定位 `ub.l0` / `L2`。
++++3. `showSidebar failed` 或无日志 —— 看 `adb shell logcat | grep DockWindowManager` 中
++++   `showSidebar:` 后面的原因（锁屏中、解锁动画中、折叠屏小屏等系统主动拒绝的情况）。
++++
++++## 补丁归档
++++
++++`patches/0001-*.patch` 是「上游 + 我们的功能」的单个补丁，可在不改 git 历史的机器上重放：
++++
++++```bash
++++git am patches/0001-*.patch
++++```
+++diff --git a/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
+++new file mode 100644
+++index 0000000..f971dcf
+++--- /dev/null
++++++ b/patches/0001-feat-sidebar-summon-the-native-HyperOS-sidebar-upstr.patch
+++@@ -0,0 +1,695 @@
++++From 0ce589282f7f291010ed0e8392d04986dbce47a9 Mon Sep 17 00:00:00 2001
++++From: Abel Duan <32724782+AbelDuan@users.noreply.github.com>
++++Date: Fri, 11 Dec 2026 14:33:25 +0800
++++Subject: [PATCH] feat(sidebar): summon the native HyperOS sidebar + upstream
++++ sync workflow
++++
++++Actions
++++- New `Sidebar` action (EdgeAction.SIDEBAR) in the SYSTEM group with its own icon, label
++++  (en/ar), accent and gesture-indicator caption.
++++
++++Call path
++++- The sidebar is rendered by com.miui.securitycenter; its binder
++++  (com.miui.sidebar.ISidebarOverlay on DockWindowManagerService) is guarded by
++++  ACCESS_SECURITY_CENTER_PROVIDER, which only the launcher and security center hold.
++++- SystemUI does hold WRITE_SECURE_SETTINGS, so DockSidebarActions bumps a private
++++  Settings.Global counter, DockSidebarBridge (running inside the security-center process,
++++  including the .remote process that hosts the dock service) observes it and calls the native
++++  DockWindowManager.showSidebar(). Same code path as a launcher swipe, no faked gestures.
++++
++++Hosts
++++- com.miui.securitycenter added to the module scope and prepared per process.
++++
++++Maintenance for upstream releases
++++- docs/FORK.md: call chain, ROM anchors (ub.l0 / L2), rebase conflict map.
++++- scripts/sync-upstream.sh: fetch upstream -> rebase -> JVM unit tests.
++++---
++++ CHANGELOG.md                                  |  16 +++
++++ README.md                                     |   6 +-
++++ app/build.gradle.kts                          |   6 +-
++++ .../hyperedge/core/model/EdgeTypes.kt         |   1 +
++++ .../hyperedge/ui/components/ActionMetadata.kt |   6 +-
++++ .../hyperedge/ui/components/HyperIcons.kt     |  32 +++++
++++ .../hyperedge/xposed/HyperEdgeModule.kt       |  28 +++-
++++ .../xposed/actions/DockSidebarActions.kt      |  37 ++++++
++++ .../xposed/dock/DockSidebarBridge.kt          | 125 ++++++++++++++++++
++++ .../overlay/EdgeGestureIndicatorView.kt       |   1 +
++++ .../xposed/systemui/HyperActionExecutor.kt    |   4 +
++++ app/src/main/res/values-ar/strings.xml        |   1 +
++++ app/src/main/res/values/strings.xml           |   1 +
++++ .../main/resources/META-INF/xposed/scope.list |   1 +
++++ docs/FORK.md                                  |  73 ++++++++++
++++ scripts/sync-upstream.sh                      |  66 +++++++++
++++ 16 files changed, 396 insertions(+), 8 deletions(-)
++++ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
++++ create mode 100644 app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
++++ create mode 100644 docs/FORK.md
++++ create mode 100755 scripts/sync-upstream.sh
++++
++++diff --git a/CHANGELOG.md b/CHANGELOG.md
++++index 04778c3..3df8dba 100644
++++--- a/CHANGELOG.md
+++++++ b/CHANGELOG.md
++++@@ -47,3 +47,19 @@
++++ - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
++++ - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
++++ - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+++++
+++++## v1.5.0-yg.1 (fork)
+++++
+++++### New Features
+++++- **Native HyperOS Sidebar action (`Sidebar`):** a swipe can now summon the system
+++++  "侧边应用栏" (GlobalDock) instead of only coexisting with it. The request travels from
+++++  SystemUI through a private `Settings.Global` counter into the security-center process, where
+++++  `DockSidebarBridge` calls the same `DockWindowManager.showSidebar()` entry point the launcher
+++++  uses, so no gesture is faked and no permission is bypassed.
+++++- **Security center host scope:** `com.miui.securitycenter` (all of its processes) is now part of
+++++  the module scope so the bridge can live where the sidebar is actually rendered.
+++++
+++++### Fork Maintenance
+++++- `scripts/sync-upstream.sh` rebases this fork onto `upstream/main` and runs the JVM test suite.
+++++- `docs/FORK.md` documents the conflict map and the ROM-specific obfuscated anchors
+++++  (`ub.l0` / `L2`) that a HyperOS update may require.
++++diff --git a/README.md b/README.md
++++index 6b56061..2c18a41 100644
++++--- a/README.md
+++++++ b/README.md
++++@@ -6,6 +6,9 @@
++++   Swipe from the left or right edge of your HyperOS screen to run quick actions in 3 directions.
++++ </p>
++++ 
+++++> **YG fork:** this repository tracks [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) and adds a native
+++++> HyperOS Sidebar action plus an upstream rebase workflow — see [docs/FORK.md](docs/FORK.md).
+++++
++++ <p align="center">
++++   <img src="https://img.shields.io/badge/Android-13%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 13+">
++++   <img src="https://img.shields.io/badge/libxposed-API%20102-0D84FF?style=flat-square" alt="libxposed API 102">
++++@@ -45,7 +48,8 @@
++++ 
++++ - **Short & Long Swipe (Up to 6 Actions per Edge):** Assign separate Short and Long swipe actions to **Straight**, **Swipe Up**, and **Swipe Down** on both Left and Right edges.
++++ - **Per-App Rules (Disable & Smart Overrides):** Disable HyperEdge completely inside games or drawing apps (yielding full edge touch windows back to the app), disable Left or Right edge independently, override landscape behavior, or customize specific short/long actions while inheriting everything else from global settings — with **All / Games / Configured** filters, zero polling (`ITaskStackListener`), and zero user-app hooks.
++++-- **21 Built-in Actions:** Back, Home, Recents, Previous App, Assistant, Circle to Search, Open Any App (searchable app picker), Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, Screenshot, Flashlight, Play/Pause, Next & Previous Track, Volume Panel, Sound Mode, and Auto-Rotate.
+++++- **22 Built-in Actions:** Back, Home, Recents, Previous App, Assistant, Circle to Search, Open Any App (searchable app picker), Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, **Sidebar**, Lock Screen, Screenshot, Flashlight, Play/Pause, Next & Previous Track, Volume Panel, Sound Mode, and Auto-Rotate.
+++++- **Native HyperOS Sidebar action (this fork):** one swipe now *summons* the system "侧边应用栏" (GlobalDock) instead of only staying out of its way. See [docs/FORK.md](docs/FORK.md) for the call path and the two ROM anchors it depends on.
++++ - **Built for HyperOS:** Native HyperOS edge wave & arrow animations with authentic HyperOS haptic feedback, respects HyperOS Sidebar, docked Floating Windows, and Lock Screen, and automatically collapses an open Notification Shade or Control Center before navigation/app actions.
++++ - **Live Diagnostics, Rootless Restart & Strict Scope:** Actionable health banners explain missing scopes (with 1-tap `requestScope`), pending restarts, stale updates (with flicker-free **Hot Reload**), or 3-button nav blockers; active `SystemUI` & `Launcher` processes support rootless restart, strict `staticScope=true` (never touches `System Framework`), and a copyable Diagnostics screen.
++++ - **Live 1:1 Edge Preview & Update Checker:** Adjust handle width, height, position, opacity, screen-width `%` swipe distances (`8%–45%` / `20%–80%`), `15°–65°` diagonal angle, vibration, and swipe labels with direct edge preview, plus a lightweight check-only GitHub release notifier (with optional Beta channel).
++++diff --git a/app/build.gradle.kts b/app/build.gradle.kts
++++index 64b881d..041429a 100644
++++--- a/app/build.gradle.kts
+++++++ b/app/build.gradle.kts
++++@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
++++ val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
++++ val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
++++ 
++++-val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
++++-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
+++++val appVersionName = providers.gradleProperty("versionName").orElse("1.5.0-yg.1").get()
+++++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 105001
++++ 
++++ android {
++++     namespace = "com.ziadzero.hyperedge"
++++@@ -34,7 +34,7 @@ android {
++++         versionCode = appVersionCode
++++         versionName = appVersionName
++++ 
++++-        buildConfigField("String", "REPO_URL", "\"https://github.com/Ziadzero0/HyperEdge\"")
+++++        buildConfigField("String", "REPO_URL", "\"https://github.com/AbelDuan/HyperEdge\"")
++++         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
++++ 
++++         ndk {
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt b/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt
++++index 6654ca6..9d169fc 100644
++++--- a/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/core/model/EdgeTypes.kt
++++@@ -30,6 +30,7 @@ enum class EdgeAction(val id: String) {
++++     FLOATING_WINDOW("floating_window"),
++++     ONE_HANDED("one_handed"),
++++     SPLIT_SCREEN("split_screen"),
+++++    SIDEBAR("sidebar"),
++++     SCREEN_OFF("screen_off"),
++++     SCREENSHOT("screenshot"),
++++     LAUNCH_APP("launch_app"),
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
++++index 11d5dfb..e30a699 100644
++++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
++++@@ -31,6 +31,7 @@ object ActionMetadata {
++++         EdgeAction.CONTROL_CENTER,
++++         EdgeAction.FLOATING_WINDOW,
++++         EdgeAction.SPLIT_SCREEN,
+++++        EdgeAction.SIDEBAR,
++++         EdgeAction.ONE_HANDED -> ActionCategory.SYSTEM
++++ 
++++         EdgeAction.PLAY_PAUSE,
++++@@ -59,6 +60,7 @@ object ActionMetadata {
++++         EdgeAction.FLOATING_WINDOW -> HyperIcons.FloatingWindow
++++         EdgeAction.ONE_HANDED -> HyperIcons.OneHanded
++++         EdgeAction.SPLIT_SCREEN -> HyperIcons.SplitScreen
+++++        EdgeAction.SIDEBAR -> HyperIcons.Sidebar
++++         EdgeAction.SCREEN_OFF -> HyperIcons.ScreenOff
++++         EdgeAction.SCREENSHOT -> HyperIcons.Screenshot
++++         EdgeAction.LAUNCH_APP -> HyperIcons.Apps
++++@@ -85,7 +87,8 @@ object ActionMetadata {
++++         EdgeAction.CONTROL_CENTER -> if (isDark) Color(0xFF30D18A) else Color(0xFF16A366)
++++ 
++++         EdgeAction.FLOATING_WINDOW,
++++-        EdgeAction.SPLIT_SCREEN -> if (isDark) Color(0xFFA77BFF) else Color(0xFF7C4DFF)
+++++        EdgeAction.SPLIT_SCREEN,
+++++        EdgeAction.SIDEBAR -> if (isDark) Color(0xFFA77BFF) else Color(0xFF7C4DFF)
++++ 
++++         EdgeAction.ONE_HANDED,
++++         EdgeAction.AUTO_ROTATE -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
++++@@ -136,6 +139,7 @@ fun actionLabel(action: EdgeAction): String = when (action) {
++++     EdgeAction.FLOATING_WINDOW -> stringResource(R.string.action_floating_window)
++++     EdgeAction.ONE_HANDED -> stringResource(R.string.action_one_handed)
++++     EdgeAction.SPLIT_SCREEN -> stringResource(R.string.action_split_screen)
+++++    EdgeAction.SIDEBAR -> stringResource(R.string.action_sidebar)
++++     EdgeAction.SCREEN_OFF -> stringResource(R.string.action_screen_off)
++++     EdgeAction.SCREENSHOT -> stringResource(R.string.action_screenshot)
++++     EdgeAction.LAUNCH_APP -> stringResource(R.string.action_launch_app)
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt
++++index 893f32c..f586f46 100644
++++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/HyperIcons.kt
++++@@ -957,6 +957,38 @@ object HyperIcons {
++++         }
++++     }
++++ 
+++++    /**
+++++     * HyperOS sidebar ("侧边应用栏" / GlobalDock) glyph: a docked rail on the left edge.
+++++     */
+++++    val Sidebar: ImageVector by lazy {
+++++        filledIcon("Sidebar", autoMirror = false) {
+++++            path(fill = SolidColor(Color.Black)) {
+++++                moveTo(16.0f, 3.0f)
+++++                horizontalLineTo(5.0f)
+++++                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+++++                verticalLineToRelative(14.0f)
+++++                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+++++                horizontalLineToRelative(11.0f)
+++++                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+++++                verticalLineTo(5.0f)
+++++                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+++++                close()
+++++                moveTo(16.0f, 19.0f)
+++++                horizontalLineTo(5.0f)
+++++                verticalLineTo(5.0f)
+++++                horizontalLineToRelative(11.0f)
+++++                verticalLineTo(19.0f)
+++++                close()
+++++                moveTo(19.0f, 3.0f)
+++++                horizontalLineToRelative(2.0f)
+++++                verticalLineToRelative(18.0f)
+++++                horizontalLineToRelative(-2.0f)
+++++                verticalLineTo(3.0f)
+++++                close()
+++++            }
+++++        }
+++++    }
+++++
++++     val SplitScreen: ImageVector by lazy {
++++         filledIcon("SplitScreen", autoMirror = false) {
++++             path(fill = SolidColor(Color.Black)) {
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
++++index 5055651..24446dc 100644
++++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
++++@@ -7,6 +7,7 @@ import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
++++ import com.ziadzero.hyperedge.core.health.HostGateState
++++ import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
++++ import com.ziadzero.hyperedge.xposed.ipc.HostIpcEndpoint
+++++import com.ziadzero.hyperedge.xposed.dock.DockSidebarBridge
++++ import com.ziadzero.hyperedge.xposed.launcher.LauncherGestureStubHook
++++ import com.ziadzero.hyperedge.xposed.launcher.LauncherRecentsFixHook
++++ import com.ziadzero.hyperedge.xposed.systemui.SystemUiHook
++++@@ -21,6 +22,10 @@ class HyperEdgeModule : XposedModule() {
++++     @Volatile private var gateAppContext: Context? = null
++++     @Volatile private var hooksInstalled: Boolean = false
++++ 
+++++    /** Guards against duplicate PackageReady callbacks for the same package/process pair. */
+++++    private val preparedTargets: MutableSet<String> =
+++++        java.util.Collections.synchronizedSet(HashSet<String>())
+++++
++++     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
++++         EdgeLog.attach(this)
++++         HostDiagnostics.initProcess(pkg = "", proc = param.processName, versionCode = BuildConfig.VERSION_CODE)
++++@@ -30,15 +35,21 @@ class HyperEdgeModule : XposedModule() {
++++     }
++++ 
++++     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
++++-        if (!param.isFirstPackage) return
++++         val pkg = param.packageName
++++-        if (pkg != PKG_SYSTEMUI && pkg != PKG_MIUI_HOME && pkg != PKG_POCO_LAUNCHER) return
+++++        if (pkg != PKG_SYSTEMUI && pkg != PKG_MIUI_HOME && pkg != PKG_POCO_LAUNCHER && pkg != PKG_SECURITYCENTER) return
+++++
+++++        // SystemUI and launchers are single-process hosts, so one "first package" pass is enough.
+++++        // The native HyperOS sidebar lives in `com.miui.securitycenter.remote` (a secondary
+++++        // process of the security center), so that package must be prepared per process.
+++++        if (!param.isFirstPackage && pkg != PKG_SECURITYCENTER) return
+++++        val processName = Application.getProcessName() ?: ""
+++++        if (!preparedTargets.add(pkg + "@" + processName)) return
++++ 
++++         val cl = param.classLoader
++++         targetPackage = pkg
++++         targetClassLoader = cl
++++         HostDiagnostics.setTargetPackage(pkg)
++++-        EdgeLog.i("onPackageReady for $pkg")
+++++        EdgeLog.i("onPackageReady for $pkg ($processName)")
++++ 
++++         val registry = HookRegistry(this)
++++         installGateHook(registry, pkg, cl)
++++@@ -55,6 +66,7 @@ class HyperEdgeModule : XposedModule() {
++++             when (targetPackage) {
++++                 PKG_SYSTEMUI -> SystemUiHook.onHotReloading(state)
++++                 PKG_MIUI_HOME, PKG_POCO_LAUNCHER -> LauncherGestureStubHook.onHotReloading(state)
+++++                PKG_SECURITYCENTER -> Unit
++++             }
++++         }
++++         HostIpcEndpoint.unregister(gateAppContext)
++++@@ -98,6 +110,7 @@ class HyperEdgeModule : XposedModule() {
++++                         LauncherGestureStubHook.onHotReloaded(registry, restoredCl, state)
++++                         LauncherRecentsFixHook.init(registry, restoredCl)
++++                     }
+++++                    PKG_SECURITYCENTER -> DockSidebarBridge.installHooks(registry, restoredCl)
++++                 }
++++             }
++++         }
++++@@ -148,6 +161,14 @@ class HyperEdgeModule : XposedModule() {
++++                                     HostDiagnostics.setGateState(HostGateState.HOOKED)
++++                                 }
++++                             }
+++++                            PKG_SECURITYCENTER -> {
+++++                                hooksInstalled = true
+++++                                EdgeLog.i("Hooking SecurityCenter (native sidebar bridge)")
+++++                                DockSidebarBridge.installHooks(hookReg, cl)
+++++                                if (HostDiagnostics.snapshot().gateState == HostGateState.UNKNOWN) {
+++++                                    HostDiagnostics.setGateState(HostGateState.HOOKED)
+++++                                }
+++++                            }
++++                         }
++++                     }
++++                 } catch (t: Throwable) {
++++@@ -163,6 +184,7 @@ class HyperEdgeModule : XposedModule() {
++++         private const val PKG_SYSTEMUI = "com.android.systemui"
++++         private const val PKG_MIUI_HOME = "com.miui.home"
++++         private const val PKG_POCO_LAUNCHER = "com.mi.android.globallauncher"
+++++        private const val PKG_SECURITYCENTER = "com.miui.securitycenter"
++++ 
++++         private const val ID_GATE_ON_CREATE = "hyperedge.gate.appOnCreate"
++++         private const val KEY_TARGET_PKG = "hyperedge.targetPkg"
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
++++new file mode 100644
++++index 0000000..cfd207a
++++--- /dev/null
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/actions/DockSidebarActions.kt
++++@@ -0,0 +1,37 @@
+++++package com.ziadzero.hyperedge.xposed.actions
+++++
+++++import android.content.Context
+++++import android.provider.Settings
+++++import com.ziadzero.hyperedge.xposed.EdgeLog
+++++
+++++/**
+++++ * Requests the native HyperOS sidebar ("侧边应用栏" / GlobalDock) from inside `system_server`'s
+++++ * SystemUI process.
+++++ *
+++++ * The sidebar itself is rendered by `com.miui.securitycenter`
+++++ * (`com.miui.gamebooster.service.DockWindowManagerService` -> `DockWindowManager.showSidebar()`).
+++++ * Its binder (`com.miui.sidebar.ISidebarOverlay`) is guarded by
+++++ * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which only the launcher
+++++ * and the security center itself hold, so SystemUI cannot bind it directly.
+++++ *
+++++ * SystemUI *does* hold `android.permission.WRITE_SECURE_SETTINGS`, so the request is forwarded
+++++ * through a private `Settings.Global` counter. [com.ziadzero.hyperedge.xposed.dock.DockSidebarBridge]
+++++ * observes that key inside the security-center process and invokes the native entry point there,
+++++ * which keeps the action on the exact code path the launcher itself uses.
+++++ */
+++++internal object DockSidebarActions {
+++++
+++++    /** Global settings key polled by the security-center bridge; only the counter value matters. */
+++++    const val SETTING_KEY = "hyperedge_sidebar_request"
+++++
+++++    fun requestSidebar(context: Context) {
+++++        val resolver = context.contentResolver
+++++        val next = Settings.Global.getInt(resolver, SETTING_KEY, 0) + 1
+++++        runCatching {
+++++            Settings.Global.putInt(resolver, SETTING_KEY, next)
+++++            EdgeLog.d("Sidebar request dispatched (#$next)")
+++++        }.onFailure {
+++++            EdgeLog.e("Sidebar request rejected by settings provider", it)
+++++        }
+++++    }
+++++}
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
++++new file mode 100644
++++index 0000000..7fbe5b5
++++--- /dev/null
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/dock/DockSidebarBridge.kt
++++@@ -0,0 +1,125 @@
+++++package com.ziadzero.hyperedge.xposed.dock
+++++
+++++import android.content.Context
+++++import android.database.ContentObserver
+++++import android.os.Handler
+++++import android.os.Looper
+++++import android.provider.Settings
+++++import com.ziadzero.hyperedge.xposed.EdgeLog
+++++import com.ziadzero.hyperedge.xposed.HookRegistry
+++++import com.ziadzero.hyperedge.xposed.Reflect
+++++import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
+++++import java.lang.ref.WeakReference
+++++
+++++/**
+++++ * Security-center side of the native HyperOS sidebar ("侧边应用栏" / GlobalDock) action.
+++++ *
+++++ * HyperOS renders the sidebar inside `com.miui.securitycenter`. Its only entry point is
+++++ * `com.miui.sidebar.ISidebarOverlay` exposed by
+++++ * `com.miui.gamebooster.service.DockWindowManagerService`, guarded by
+++++ * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which SystemUI does not
+++++ * hold. This bridge therefore runs inside the security-center process: it observes the private
+++++ * counter written by [DockSidebarActions] and calls the very same
+++++ * `DockWindowManager.showSidebar()` that the launcher invokes on a real sidebar gesture.
+++++ *
+++++ * ROM-specific anchors (`ub.l0` / `L2`) are isolated here so a HyperOS update can be repaired by
+++++ * touching this file only.
+++++ */
+++++internal object DockSidebarBridge {
+++++
+++++    private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
+++++    private const val MANAGER_CLASS = "ub.l0"
+++++    private const val SHOW_SIDEBAR_METHOD = "L2"
+++++
+++++    @Volatile private var serviceRef: WeakReference<Any>? = null
+++++    @Volatile private var managerFieldName: String? = null
+++++    @Volatile private var observer: ContentObserver? = null
+++++
+++++    fun installHooks(registry: HookRegistry, cl: ClassLoader) {
+++++        val serviceClass = Reflect.findClass(SERVICE_CLASS, cl)
+++++        if (serviceClass == null) {
+++++            EdgeLog.e("DockSidebarBridge: $SERVICE_CLASS not found")
+++++            return
+++++        }
+++++        val onCreate = serviceClass.declaredMethods
+++++            .firstOrNull { it.name == "onCreate" && it.parameterCount == 0 }
+++++        if (onCreate == null) {
+++++            EdgeLog.e("DockSidebarBridge: $SERVICE_CLASS.onCreate not found")
+++++            return
+++++        }
+++++        registry.hook("dock.onCreate", onCreate) { chain ->
+++++            val result = chain.proceed()
+++++            chain.thisObject?.let { service -> attach(service as? Context, service) }
+++++            result
+++++        }
+++++        EdgeLog.i("DockSidebarBridge installed in security center")
+++++    }
+++++
+++++    fun detach(context: Context?) {
+++++        val current = observer ?: return
+++++        observer = null
+++++        runCatching { context?.contentResolver?.unregisterContentObserver(current) }
+++++    }
+++++
+++++    private fun attach(context: Context?, service: Any) {
+++++        serviceRef = WeakReference(service)
+++++        if (context == null) return
+++++        detach(context)
+++++        runCatching {
+++++            val obs = object : ContentObserver(Handler(Looper.getMainLooper())) {
+++++                override fun onChange(selfChange: Boolean) {
+++++                    showSidebar()
+++++                }
+++++            }
+++++            context.contentResolver.registerContentObserver(
+++++                Settings.Global.getUriFor(DockSidebarActions.SETTING_KEY),
+++++                false,
+++++                obs,
+++++            )
+++++            observer = obs
+++++            EdgeLog.i("DockSidebarBridge observing ${DockSidebarActions.SETTING_KEY}")
+++++        }.onFailure { EdgeLog.e("DockSidebarBridge observer registration failed", it) }
+++++    }
+++++
+++++    private fun showSidebar() {
+++++        val service = serviceRef?.get()
+++++        if (service == null) {
+++++            EdgeLog.e("DockSidebarBridge: dock service not attached yet")
+++++            return
+++++        }
+++++        val fieldName = resolveManagerFieldName(service)
+++++        if (fieldName == null) {
+++++            EdgeLog.e("DockSidebarBridge: DockWindowManager field not found on ${service.javaClass.name}")
+++++            return
+++++        }
+++++        val manager = runCatching {
+++++            Reflect.findField(service.javaClass, fieldName)?.get(service)
+++++        }.getOrNull()
+++++        if (manager == null) {
+++++            EdgeLog.e("DockSidebarBridge: DockWindowManager instance is null")
+++++            return
+++++        }
+++++        runCatching { Reflect.callMethod(manager, SHOW_SIDEBAR_METHOD) }
+++++            .onSuccess { EdgeLog.i("Sidebar shown through the native dock controller") }
+++++            .onFailure { EdgeLog.e("DockSidebarBridge: showSidebar failed", it) }
+++++    }
+++++
+++++    /**
+++++     * Locates the `DockWindowManager` holder without trusting obfuscated field names: the field
+++++     * whose declared type exposes a no-argument `showSidebar()`-shaped method is the one.
+++++     */
+++++    private fun resolveManagerFieldName(service: Any): String? {
+++++        managerFieldName?.let { return it }
+++++        for (field in service.javaClass.declaredFields) {
+++++            val type = field.type
+++++            if (type.name == MANAGER_CLASS ||
+++++                type.declaredMethods.any { it.name == SHOW_SIDEBAR_METHOD && it.parameterCount == 0 }
+++++            ) {
+++++                runCatching { field.isAccessible = true }
+++++                managerFieldName = field.name
+++++                return field.name
+++++            }
+++++        }
+++++        return null
+++++    }
+++++}
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
++++index 2e83b14..77eb59f 100644
++++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/overlay/EdgeGestureIndicatorView.kt
++++@@ -488,6 +488,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
++++         EdgeAction.FLOATING_WINDOW -> "Freeform"
++++         EdgeAction.ONE_HANDED -> "One-Handed"
++++         EdgeAction.SPLIT_SCREEN -> "Split Screen"
+++++        EdgeAction.SIDEBAR -> "Sidebar"
++++         EdgeAction.SCREEN_OFF -> "Screen Off"
++++         EdgeAction.SCREENSHOT -> "Screenshot"
++++         EdgeAction.LAUNCH_APP -> resolveAppLabel(pkg)
++++diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
++++index 2fcab47..7a6e027 100644
++++--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
+++++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/HyperActionExecutor.kt
++++@@ -8,6 +8,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
++++ import com.ziadzero.hyperedge.xposed.EdgeLog
++++ import com.ziadzero.hyperedge.xposed.HookRegistry
++++ import com.ziadzero.hyperedge.xposed.actions.AssistActions
+++++import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
++++ import com.ziadzero.hyperedge.xposed.actions.MediaAndToolActions
++++ import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
++++ import com.ziadzero.hyperedge.xposed.actions.PanelController
++++@@ -72,6 +73,9 @@ internal object HyperActionExecutor {
++++                 EdgeAction.SPLIT_SCREEN -> PanelController.runAfterCollapse(mainHandler) {
++++                     NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
++++                 }
+++++                EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
+++++                    DockSidebarActions.requestSidebar(context)
+++++                }
++++                 EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
++++                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
++++                 EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
++++diff --git a/app/src/main/res/values-ar/strings.xml b/app/src/main/res/values-ar/strings.xml
++++index 00fbd7d..d654d89 100644
++++--- a/app/src/main/res/values-ar/strings.xml
+++++++ b/app/src/main/res/values-ar/strings.xml
++++@@ -158,6 +158,7 @@
++++     <string name="action_floating_window">نافذة عائمة</string>
++++     <string name="action_one_handed">وضع اليد الواحدة</string>
++++     <string name="action_split_screen">تقسيم الشاشة</string>
+++++    <string name="action_sidebar">الشريط الجانبي</string>
++++     <string name="action_screen_off">قفل الشاشة</string>
++++     <string name="action_screenshot">لقطة شاشة</string>
++++     <string name="action_launch_app">فتح تطبيق</string>
++++diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
++++index 617fb9c..51b6bbb 100644
++++--- a/app/src/main/res/values/strings.xml
+++++++ b/app/src/main/res/values/strings.xml
++++@@ -158,6 +158,7 @@
++++     <string name="action_floating_window">Floating window</string>
++++     <string name="action_one_handed">One-handed mode</string>
++++     <string name="action_split_screen">Split screen</string>
+++++    <string name="action_sidebar">Sidebar</string>
++++     <string name="action_screen_off">Lock screen</string>
++++     <string name="action_screenshot">Screenshot</string>
++++     <string name="action_launch_app">Open app</string>
++++diff --git a/app/src/main/resources/META-INF/xposed/scope.list b/app/src/main/resources/META-INF/xposed/scope.list
++++index c52e08b..709e22f 100644
++++--- a/app/src/main/resources/META-INF/xposed/scope.list
+++++++ b/app/src/main/resources/META-INF/xposed/scope.list
++++@@ -1,3 +1,4 @@
++++ com.android.systemui
++++ com.miui.home
++++ com.mi.android.globallauncher
+++++com.miui.securitycenter
++++diff --git a/docs/FORK.md b/docs/FORK.md
++++new file mode 100644
++++index 0000000..b665452
++++--- /dev/null
+++++++ b/docs/FORK.md
++++@@ -0,0 +1,73 @@
+++++# HyperEdge — 我们的分支（YG）
+++++
+++++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
+++++上游是 HyperOS 边缘手势 LSPosed 模块（Kotlin + Jetpack Compose + libxposed API 102）。
+++++
+++++## 我们加了什么
+++++
+++++| 能力 | 说明 | 主要文件 |
+++++| --- | --- | --- |
+++++| **HyperOS 原生侧边栏动作** | 动作列表新增 `Sidebar`（`EdgeAction.SIDEBAR`），滑动即可呼出系统自带「侧边应用栏」 | `core/model/EdgeTypes.kt`、`ui/components/ActionMetadata.kt`、`xposed/actions/DockSidebarActions.kt`、`xposed/dock/DockSidebarBridge.kt` |
+++++| 安全中心宿主支持 | 模块 scope 增加 `com.miui.securitycenter`，用于在侧边栏真正的宿主进程里调用原生入口 | `META-INF/xposed/scope.list`、`xposed/HyperEdgeModule.kt` |
+++++| 上游同步工具 | `scripts/sync-upstream.sh` + 补丁归档，上游发版后一条命令合回来 | `scripts/`、`patches/` |
+++++
+++++## 上游同步流程（每次上游发新版时）
+++++
+++++```bash
+++++# 一次性配置
+++++git remote add upstream https://github.com/Ziadzero0/HyperEdge.git
+++++git remote add origin  git@github.com:AbelDuan/HyperEdge.git   # 或 https + PAT
+++++
+++++# 每次同步
+++++./scripts/sync-upstream.sh          # fetch upstream → rebase 我们的提交 → 跑单测
+++++./gradlew assembleDebug             # 或交给 GitHub Actions
+++++git push origin main --tags
+++++```
+++++
+++++`sync-upstream.sh` 做的事：
+++++
+++++1. `git fetch upstream --tags`
+++++2. `git rebase upstream/main`（我们的提交永远在最上面，冲突面最小）
+++++3. `./gradlew testDebugUnitTest`（纯 JVM 单测，不需要设备）
+++++4. 失败时保留现场：`git rebase --abort` 前会先把冲突详情打印出来
+++++
+++++### 冲突通常在哪儿
+++++
+++++我们的改动刻意做成了「加法」：新枚举值、新文件、`when` 分支多一行。上游改同样位置时冲突集中在这几处：
+++++
+++++- `EdgeAction` 枚举（新增动作会和上游新动作抢同一个 `when` 分支）
+++++- `ActionMetadata.category/icon/accentColor/actionLabel`
+++++- `HyperActionExecutor.execute()`
+++++- `EdgeGestureIndicatorView.shortLabel()`
+++++- `META-INF/xposed/scope.list`
+++++
+++++解决方式：保留上游的新增项，再把 `SIDEBAR` 那一行加回去即可。
+++++
+++++## 依赖 ROM 内部结构的部分
+++++
+++++侧边栏由安全中心渲染，SystemUI 没有绑定它的权限（`ACCESS_SECURITY_CENTER_PROVIDER` 只发给桌面与安全中心自己）。
+++++因此链路是：
+++++
+++++```
+++++SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request（SystemUI 持有 WRITE_SECURE_SETTINGS）
+++++             → 安全中心内 DockSidebarBridge 的 ContentObserver
+++++             → DockWindowManager.showSidebar()（与桌面手势走的同一条原生路径）
+++++```
+++++
+++++`DockSidebarBridge` 里两处 ROM 锚点在文件头部集中声明：
+++++
+++++| 常量 | 当前值 | 含义 |
+++++| --- | --- | --- |
+++++| `MANAGER_CLASS` | `ub.l0` | `com.miui.dock.DockWindowManager`（R8 混淆名，逐版本可能变化） |
+++++| `SHOW_SIDEBAR_METHOD` | `L2` | `void showSidebar()` |
+++++
+++++查找逻辑优先按「字段类型里存在无参 `showSidebar` 方法」识别，`MANAGER_CLASS` 只是同版本内的快速命中。
+++++HyperOS 大版本更新后若日志出现 `DockWindowManager field not found`，按下面步骤修：
+++++
+++++```bash
+++++# 1. 取系统安全中心
+++++adb shell pm path com.miui.securitycenter
+++++adb pull /product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk
+++++# 2. 找 DockWindowManagerService，读它持有的 DockWindowManager 字段与 showSidebar 方法名
+++++jadx --single-class com.miui.gamebooster.service.DockWindowManagerService MIUISecurityCenter.apk
+++++```
++++diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
++++new file mode 100755
++++index 0000000..cd132fe
++++--- /dev/null
+++++++ b/scripts/sync-upstream.sh
++++@@ -0,0 +1,66 @@
+++++#!/usr/bin/env bash
+++++# Rebase this fork's patches on top of the upstream HyperEdge release.
+++++#
+++++#   ./scripts/sync-upstream.sh            # fetch + rebase + unit tests
+++++#   ./scripts/sync-upstream.sh --no-test  # skip the JVM test run
+++++#
+++++# Our commits always stay on top of upstream/main so a plain `git rebase` is
+++++# enough; the only manual work is resolving the `when (EdgeAction)` branches
+++++# documented in docs/FORK.md.
+++++set -euo pipefail
+++++
+++++UPSTREAM_REMOTE="${UPSTREAM_REMOTE:-upstream}"
+++++UPSTREAM_BRANCH="${UPSTREAM_BRANCH:-main}"
+++++RUN_TESTS=1
+++++[[ "${1:-}" == "--no-test" ]] && RUN_TESTS=0
+++++
+++++cd "$(dirname "$0")/.."
+++++
+++++if ! git remote get-url "$UPSTREAM_REMOTE" >/dev/null 2>&1; then
+++++    echo "error: remote '$UPSTREAM_REMOTE' missing. Add it first:" >&2
+++++    echo "  git remote add upstream https://github.com/Ziadzero0/HyperEdge.git" >&2
+++++    exit 1
+++++fi
+++++
+++++if [[ -n "$(git status --porcelain)" ]]; then
+++++    echo "error: working tree is dirty, commit or stash first" >&2
+++++    exit 1
+++++fi
+++++
+++++echo "==> fetching $UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
+++++git fetch "$UPSTREAM_REMOTE" --tags
+++++
+++++BEHIND="$(git rev-list --count HEAD.."$UPSTREAM_REMOTE/$UPSTREAM_BRANCH")"
+++++AHEAD="$(git rev-list --count "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"..HEAD)"
+++++echo "==> upstream is $BEHIND commit(s) ahead, our branch is $AHEAD commit(s) ahead"
+++++
+++++if [[ "$BEHIND" == "0" ]]; then
+++++    echo "==> already up to date"
+++++    exit 0
+++++fi
+++++
+++++echo "==> rebasing our $AHEAD commit(s) onto $UPSTREAM_REMOTE/$UPSTREAM_BRANCH"
+++++if ! git rebase "$UPSTREAM_REMOTE/$UPSTREAM_BRANCH"; then
+++++    cat >&2 <<'EOF'
+++++rebase stopped on conflicts.
+++++
+++++conflict map (see docs/FORK.md):
+++++  core/model/EdgeTypes.kt                       keep upstream actions + re-add SIDEBAR("sidebar")
+++++  ui/components/ActionMetadata.kt               re-add the four SIDEBAR branches
+++++  xposed/systemui/HyperActionExecutor.kt        re-add the SIDEBAR branch
+++++  xposed/overlay/EdgeGestureIndicatorView.kt    re-add "Sidebar" short label
+++++  META-INF/xposed/scope.list                    keep com.miui.securitycenter
+++++
+++++resolve, then:  git add -A && git rebase --continue
+++++give up with:   git rebase --abort
+++++EOF
+++++    exit 1
+++++fi
+++++
+++++if [[ "$RUN_TESTS" == "1" ]]; then
+++++    echo "==> running JVM unit tests"
+++++    ./gradlew --no-daemon testDebugUnitTest
+++++fi
+++++
+++++echo "==> done. HEAD is now on $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))"
+++++echo "    next: ./gradlew assembleDebug && git push origin main --tags"
++++-- 
++++2.43.0
++++
+ +diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
+ +new file mode 100755
+ +index 0000000..cd132fe
+@@ -1323,9 +2258,6 @@ index 0000000..f971dcf
+ ++
+ ++echo "==> done. HEAD is now on $(git rev-parse --short HEAD) ($(git log -1 --pretty=%s))"
+ ++echo "    next: ./gradlew assembleDebug && git push origin main --tags"
+-+-- 
+-+2.43.0
+-+
+ diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
+ new file mode 100755
+ index 0000000..cd132fe

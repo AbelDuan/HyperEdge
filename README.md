@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/libxposed-API%20102-0D84FF?style=flat-square" alt="libxposed API 102">
   <a href="https://modules.lsposed.org/module/io.github.ziadzero0.hyperedge/"><img src="https://img.shields.io/badge/LSPosed%20Repo-Official-7B61FF?style=flat-square" alt="LSPosed Modules Repo"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-4285F4?style=flat-square" alt="MIT License"></a>
-  <a href="https://github.com/Ziadzero0/HyperEdge/releases"><img src="https://img.shields.io/badge/Release-Latest-16A34A?style=flat-square" alt="Latest Release"></a>
+  <a href="https://github.com/AbelDuan/HyperEdge/releases"><img src="https://img.shields.io/badge/Release-Latest-16A34A?style=flat-square" alt="Latest Release"></a>
 </p>
 
 ---
@@ -58,9 +58,9 @@
 
 ## Download & Setup
 
-[![Download Latest APK](https://img.shields.io/github/v/release/Ziadzero0/HyperEdge?style=flat-square&label=Download&color=16A34A)](https://github.com/Ziadzero0/HyperEdge/releases/latest)
+[![Download Latest APK](https://img.shields.io/github/v/release/AbelDuan/HyperEdge?style=flat-square&label=Download&color=16A34A)](https://github.com/AbelDuan/HyperEdge/releases/latest)
 
-1. Download and install the latest APK from [GitHub Releases](https://github.com/Ziadzero0/HyperEdge/releases/latest) or directly inside **Vector / LSPosed Store** via the official [LSPosed Modules Repo](https://modules.lsposed.org/module/io.github.ziadzero0.hyperedge/). *(If upgrading from v1.2.0 or earlier, uninstall `com.ziadzero.hyperedge` first since the package ID changed to `io.github.ziadzero0.hyperedge`.)*
+1. Download and install the latest APK from [GitHub Releases](https://github.com/AbelDuan/HyperEdge/releases/latest) or directly inside **Vector / LSPosed Store** via the official [LSPosed Modules Repo](https://modules.lsposed.org/module/io.github.ziadzero0.hyperedge/). *(If upgrading from v1.2.0 or earlier, uninstall `com.ziadzero.hyperedge` first since the package ID changed to `io.github.ziadzero0.hyperedge`.)*
 2. Enable **HyperEdge** in your **libxposed API 102** manager (e.g. [**Vector**](https://github.com/JingMatrix/Vector) or modern LSPosed) and verify its static scope targets:
    - **System UI** (`com.android.systemui`)
    - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
