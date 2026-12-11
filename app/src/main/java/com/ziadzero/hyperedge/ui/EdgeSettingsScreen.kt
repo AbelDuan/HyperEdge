@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -101,11 +102,11 @@ fun EdgeSettingsScreen(
     onToggleAutoUpdate: (Boolean) -> Unit,
     onToggleBetaUpdates: (Boolean) -> Unit,
 ) {
-    var currentPage by remember { mutableStateOf(ScreenPage.MAIN) }
+    var currentPage by rememberSaveable { mutableStateOf(ScreenPage.MAIN) }
     var diagnosticsReturnTo by remember { mutableStateOf(ScreenPage.MAIN) }
     var editingAppTarget by remember { mutableStateOf<AppRuleTarget?>(null) }
-    var showRestartDialog by remember { mutableStateOf(false) }
-    var showResetDialog by remember { mutableStateOf(false) }
+    var showRestartDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var inspectingUpdate by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
 
     BackHandler(enabled = currentPage != ScreenPage.MAIN) {
@@ -391,13 +392,13 @@ private fun MainSettingsContent(
     onInspectUpdate: (UpdateReleaseInfo) -> Unit,
     onDismissUpdate: (String) -> Unit,
 ) {
-    var selectedSide by remember { mutableStateOf(EdgeSide.RIGHT) }
-    var selectedLength by remember { mutableStateOf(SwipeLength.SHORT) }
+    var selectedSide by rememberSaveable { mutableStateOf(EdgeSide.RIGHT) }
+    var selectedLength by rememberSaveable { mutableStateOf(SwipeLength.SHORT) }
     var pickingDirection by remember { mutableStateOf<GestureDirection?>(null) }
     var pickingAppForDirection by remember { mutableStateOf<GestureDirection?>(null) }
-    var previewMode by remember { mutableStateOf(PreviewOverlayMode.NONE) }
-    var dimensionsExpanded by remember { mutableStateOf(false) }
-    var behaviorExpanded by remember { mutableStateOf(false) }
+    var previewMode by rememberSaveable { mutableStateOf(PreviewOverlayMode.NONE) }
+    var dimensionsExpanded by rememberSaveable { mutableStateOf(false) }
+    var behaviorExpanded by rememberSaveable { mutableStateOf(false) }
 
     val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
 

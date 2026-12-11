@@ -279,6 +279,10 @@ data class EdgeConfig(
             diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
             leftHandle = leftHandle.sanitized(),
             rightHandle = rightHandle.sanitized(),
+            outerScreenTriggerPercent = outerScreenTriggerPercent?.coerceIn(8f, 45f),
+            outerScreenLongSwipePercent = outerScreenLongSwipePercent?.coerceIn(20f, 80f),
+            outerLeftHandle = outerLeftHandle?.sanitized(),
+            outerRightHandle = outerRightHandle?.sanitized(),
             appRules = cleanRules,
         )
     }
