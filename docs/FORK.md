@@ -71,3 +71,37 @@ adb pull /product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk
 # 2. 找 DockWindowManagerService，读它持有的 DockWindowManager 字段与 showSidebar 方法名
 jadx --single-class com.miui.gamebooster.service.DockWindowManagerService MIUISecurityCenter.apk
 ```
+
+## 安装与生效
+
+```bash
+# 1. 安装（覆盖安装即可，签名与上游一致时保留数据）
+adb install -r app-debug.apk
+
+# 2. 让模块注入到侧边栏宿主的进程
+#    staticScope=true 已把 com.miui.securitycenter 写进 scope，无需手动勾选；
+#    但已在运行的安全中心进程不会自动带上 hook，需要重启这两个进程：
+adb shell am force-stop com.miui.securitycenter
+adb shell am force-stop com.android.systemui
+
+# 3. 验证
+adb shell logcat -d | grep -E "DockSidebarBridge|Loaded HyperEdge|Hooking SecurityCenter"
+#   期望看到：Hooking SecurityCenter (native sidebar bridge)
+#             DockSidebarBridge observing hyperedge_sidebar_request
+```
+
+动作列表里选 `Sidebar` 后滑动边缘即可；呼出失败时按顺序查：
+
+1. `logcat | grep DockSidebarBridge` —— 有 `dock service not attached yet` 说明安全中心进程没被注入，
+   杀死进程重试（即上面第 2 步）。
+2. `DockWindowManager field not found` —— ROM 锚点变了，按上一节重新定位 `ub.l0` / `L2`。
+3. `showSidebar failed` 或无日志 —— 看 `adb shell logcat | grep DockWindowManager` 中
+   `showSidebar:` 后面的原因（锁屏中、解锁动画中、折叠屏小屏等系统主动拒绝的情况）。
+
+## 补丁归档
+
+`patches/0001-*.patch` 是「上游 + 我们的功能」的单个补丁，可在不改 git 历史的机器上重放：
+
+```bash
+git am patches/0001-*.patch
+```
