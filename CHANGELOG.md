@@ -48,6 +48,32 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.7.0 (fork)
+
+折叠屏正式版：内外屏各自的手势判定、手柄几何与预览全部对齐，界面中文化。
+
+### 折叠屏 / 横屏
+- **每块亮屏各挂一套触摸窗：** 展开内屏后 `Display.DEFAULT_DISPLAY` 背后的物理屏会换，
+  原来只在启动时挂一次，内屏等于没有触摸窗。
+- **平板不再当作横屏手机：** 内屏命中默认开启的 `disableInLandscape`，窗口宽度被压成 1px；
+  短边 ≥500dp 现按平板处理，窗口宽度、命中判定、触摸回调三处判定统一。
+- **旋转即重建：** MIUI 在 special-window 表里缓存 stub 的触摸矩形，旋转不改物理尺寸所以
+  签名不变；显示签名加入 `rotation`。
+- **整条边缘可抓：** 命中原被手柄矩形限制（高度 48%、中心 62%），横屏只剩 636–1438px，
+  从底部起滑直接落到范围外（`accepted=false`）。手柄改为纯视觉锚点。
+- **距离不再随屏走：** 触发距离改为固定 412dp 参考宽，短滑/长滑分界在四块屏上一致。
+
+### 内外屏独立参数
+- 外屏可单独设置：触发距离、长滑距离、手柄宽度/高度/位置（左右两侧各自保存）。
+- 预览图与叠加指示跟随"最后编辑的那一组"，拨动外屏开关时自动切换视角。
+
+### 界面
+- 简体中文（189 条）随系统语言切换。
+- 分组展开状态、左右侧与长短滑选择改用 `rememberSaveable`，折叠/展开不再复位。
+
+### 构建
+- release 不再跑 `lintVital`（依赖 Maven Central 的 groovy，偶发 429 会整包失败）。
+
 ## v1.6.5 (fork)
 
 - **预览跟随当前编辑的面板：** 1.6.3 让预览固定读外屏配置，结果调内屏滑块时动画不动。

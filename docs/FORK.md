@@ -196,3 +196,20 @@ GestureEvent.Commit / Cancel                          → 引擎的移动判定�
 
 `disableInLandscape` 是上游给"手机横屏玩游戏"设计的；折叠屏内屏是平板画布，
 所以 fork 用短边阈值把它区分开（外屏横屏仍然尊重该设置）。
+
+## 内外屏独立参数（fork 新增）
+
+折叠屏两块的宽度与密度不同，一组百分比无法在两边手感相同，因此 fork 增加了面板级覆盖：
+
+```
+EdgeConfig
+├─ 全局      triggerDistancePercent / longSwipeDistancePercent / leftHandle / rightHandle
+└─ 外屏覆盖  outerScreenTriggerPercent / outerScreenLongSwipePercent
+             outerLeftHandle / outerRightHandle     ← null 表示沿用全局
+```
+
+`forPanel(innerPanel)` 在触摸时合成：内屏（短边 ≥500dp）用全局，外屏用覆盖值。
+UI 的「外屏单独设置距离 / 外屏单独尺寸」两个开关负责写入与清除这些字段。
+
+改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指示（`EdgePreviewOverlay`）
+必须传合成后的配置，并且要按"最后编辑哪一组"切换，否则会出现一边动一边不动的现象。
