@@ -6,6 +6,9 @@
   Swipe from the left or right edge of your HyperOS screen to run quick actions in 3 directions.
 </p>
 
+> **YG fork:** this repository tracks [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) and adds a native
+> HyperOS Sidebar action plus an upstream rebase workflow — see [docs/FORK.md](docs/FORK.md).
+
 <p align="center">
   <img src="https://img.shields.io/badge/Android-13%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 13+">
   <img src="https://img.shields.io/badge/libxposed-API%20102-0D84FF?style=flat-square" alt="libxposed API 102">
@@ -45,7 +48,8 @@
 
 - **Short & Long Swipe (Up to 6 Actions per Edge):** Assign separate Short and Long swipe actions to **Straight**, **Swipe Up**, and **Swipe Down** on both Left and Right edges.
 - **Per-App Rules (Disable & Smart Overrides):** Disable HyperEdge completely inside games or drawing apps (yielding full edge touch windows back to the app), disable Left or Right edge independently, override landscape behavior, or customize specific short/long actions while inheriting everything else from global settings — with **All / Games / Configured** filters, zero polling (`ITaskStackListener`), and zero user-app hooks.
-- **21 Built-in Actions:** Back, Home, Recents, Previous App, Assistant, Circle to Search, Open Any App (searchable app picker), Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, Screenshot, Flashlight, Play/Pause, Next & Previous Track, Volume Panel, Sound Mode, and Auto-Rotate.
+- **22 Built-in Actions:** Back, Home, Recents, Previous App, Assistant, Circle to Search, Open Any App (searchable app picker), Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, **Sidebar**, Lock Screen, Screenshot, Flashlight, Play/Pause, Next & Previous Track, Volume Panel, Sound Mode, and Auto-Rotate.
+- **Native HyperOS Sidebar action (this fork):** one swipe now *summons* the system "侧边应用栏" (GlobalDock) instead of only staying out of its way. See [docs/FORK.md](docs/FORK.md) for the call path and the two ROM anchors it depends on.
 - **Built for HyperOS:** Native HyperOS edge wave & arrow animations with authentic HyperOS haptic feedback, respects HyperOS Sidebar, docked Floating Windows, and Lock Screen, and automatically collapses an open Notification Shade or Control Center before navigation/app actions.
 - **Live Diagnostics, Rootless Restart & Strict Scope:** Actionable health banners explain missing scopes (with 1-tap `requestScope`), pending restarts, stale updates (with flicker-free **Hot Reload**), or 3-button nav blockers; active `SystemUI` & `Launcher` processes support rootless restart, strict `staticScope=true` (never touches `System Framework`), and a copyable Diagnostics screen.
 - **Live 1:1 Edge Preview & Update Checker:** Adjust handle width, height, position, opacity, screen-width `%` swipe distances (`8%–45%` / `20%–80%`), `15°–65°` diagonal angle, vibration, and swipe labels with direct edge preview, plus a lightweight check-only GitHub release notifier (with optional Beta channel).

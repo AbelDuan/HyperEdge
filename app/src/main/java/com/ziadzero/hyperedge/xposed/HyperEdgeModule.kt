@@ -7,6 +7,7 @@ import com.ziadzero.hyperedge.core.gesture.SystemGestureGuard
 import com.ziadzero.hyperedge.core.health.HostGateState
 import com.ziadzero.hyperedge.xposed.diagnostics.HostDiagnostics
 import com.ziadzero.hyperedge.xposed.ipc.HostIpcEndpoint
+import com.ziadzero.hyperedge.xposed.dock.DockSidebarBridge
 import com.ziadzero.hyperedge.xposed.launcher.LauncherGestureStubHook
 import com.ziadzero.hyperedge.xposed.launcher.LauncherRecentsFixHook
 import com.ziadzero.hyperedge.xposed.systemui.SystemUiHook
@@ -21,6 +22,10 @@ class HyperEdgeModule : XposedModule() {
     @Volatile private var gateAppContext: Context? = null
     @Volatile private var hooksInstalled: Boolean = false
 
+    /** Guards against duplicate PackageReady callbacks for the same package/process pair. */
+    private val preparedTargets: MutableSet<String> =
+        java.util.Collections.synchronizedSet(HashSet<String>())
+
     override fun onModuleLoaded(param: XposedModuleInterface.ModuleLoadedParam) {
         EdgeLog.attach(this)
         HostDiagnostics.initProcess(pkg = "", proc = param.processName, versionCode = BuildConfig.VERSION_CODE)
@@ -30,15 +35,21 @@ class HyperEdgeModule : XposedModule() {
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {
-        if (!param.isFirstPackage) return
         val pkg = param.packageName
-        if (pkg != PKG_SYSTEMUI && pkg != PKG_MIUI_HOME && pkg != PKG_POCO_LAUNCHER) return
+        if (pkg != PKG_SYSTEMUI && pkg != PKG_MIUI_HOME && pkg != PKG_POCO_LAUNCHER && pkg != PKG_SECURITYCENTER) return
+
+        // SystemUI and launchers are single-process hosts, so one "first package" pass is enough.
+        // The native HyperOS sidebar lives in `com.miui.securitycenter.remote` (a secondary
+        // process of the security center), so that package must be prepared per process.
+        if (!param.isFirstPackage && pkg != PKG_SECURITYCENTER) return
+        val processName = Application.getProcessName() ?: ""
+        if (!preparedTargets.add(pkg + "@" + processName)) return
 
         val cl = param.classLoader
         targetPackage = pkg
         targetClassLoader = cl
         HostDiagnostics.setTargetPackage(pkg)
-        EdgeLog.i("onPackageReady for $pkg")
+        EdgeLog.i("onPackageReady for $pkg ($processName)")
 
         val registry = HookRegistry(this)
         installGateHook(registry, pkg, cl)
@@ -55,6 +66,7 @@ class HyperEdgeModule : XposedModule() {
             when (targetPackage) {
                 PKG_SYSTEMUI -> SystemUiHook.onHotReloading(state)
                 PKG_MIUI_HOME, PKG_POCO_LAUNCHER -> LauncherGestureStubHook.onHotReloading(state)
+                PKG_SECURITYCENTER -> Unit
             }
         }
         HostIpcEndpoint.unregister(gateAppContext)
@@ -98,6 +110,7 @@ class HyperEdgeModule : XposedModule() {
                         LauncherGestureStubHook.onHotReloaded(registry, restoredCl, state)
                         LauncherRecentsFixHook.init(registry, restoredCl)
                     }
+                    PKG_SECURITYCENTER -> DockSidebarBridge.installHooks(registry, restoredCl)
                 }
             }
         }
@@ -148,6 +161,14 @@ class HyperEdgeModule : XposedModule() {
                                     HostDiagnostics.setGateState(HostGateState.HOOKED)
                                 }
                             }
+                            PKG_SECURITYCENTER -> {
+                                hooksInstalled = true
+                                EdgeLog.i("Hooking SecurityCenter (native sidebar bridge)")
+                                DockSidebarBridge.installHooks(hookReg, cl)
+                                if (HostDiagnostics.snapshot().gateState == HostGateState.UNKNOWN) {
+                                    HostDiagnostics.setGateState(HostGateState.HOOKED)
+                                }
+                            }
                         }
                     }
                 } catch (t: Throwable) {
@@ -163,6 +184,7 @@ class HyperEdgeModule : XposedModule() {
         private const val PKG_SYSTEMUI = "com.android.systemui"
         private const val PKG_MIUI_HOME = "com.miui.home"
         private const val PKG_POCO_LAUNCHER = "com.mi.android.globallauncher"
+        private const val PKG_SECURITYCENTER = "com.miui.securitycenter"
 
         private const val ID_GATE_ON_CREATE = "hyperedge.gate.appOnCreate"
         private const val KEY_TARGET_PKG = "hyperedge.targetPkg"

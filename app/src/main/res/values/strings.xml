@@ -158,6 +158,7 @@
     <string name="action_floating_window">Floating window</string>
     <string name="action_one_handed">One-handed mode</string>
     <string name="action_split_screen">Split screen</string>
+    <string name="action_sidebar">Sidebar</string>
     <string name="action_screen_off">Lock screen</string>
     <string name="action_screenshot">Screenshot</string>
     <string name="action_launch_app">Open app</string>

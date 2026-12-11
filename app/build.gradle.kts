@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
 val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
 val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 
-val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
+val appVersionName = providers.gradleProperty("versionName").orElse("1.5.0-yg.1").get()
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 105001
 
 android {
     namespace = "com.ziadzero.hyperedge"
@@ -34,7 +34,7 @@ android {
         versionCode = appVersionCode
         versionName = appVersionName
 
-        buildConfigField("String", "REPO_URL", "\"https://github.com/Ziadzero0/HyperEdge\"")
+        buildConfigField("String", "REPO_URL", "\"https://github.com/AbelDuan/HyperEdge\"")
         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
 
         ndk {

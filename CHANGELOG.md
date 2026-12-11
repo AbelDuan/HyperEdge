@@ -47,3 +47,19 @@
 - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+
+## v1.5.0-yg.1 (fork)
+
+### New Features
+- **Native HyperOS Sidebar action (`Sidebar`):** a swipe can now summon the system
+  "侧边应用栏" (GlobalDock) instead of only coexisting with it. The request travels from
+  SystemUI through a private `Settings.Global` counter into the security-center process, where
+  `DockSidebarBridge` calls the same `DockWindowManager.showSidebar()` entry point the launcher
+  uses, so no gesture is faked and no permission is bypassed.
+- **Security center host scope:** `com.miui.securitycenter` (all of its processes) is now part of
+  the module scope so the bridge can live where the sidebar is actually rendered.
+
+### Fork Maintenance
+- `scripts/sync-upstream.sh` rebases this fork onto `upstream/main` and runs the JVM test suite.
+- `docs/FORK.md` documents the conflict map and the ROM-specific obfuscated anchors
+  (`ub.l0` / `L2`) that a HyperOS update may require.

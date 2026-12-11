@@ -158,6 +158,7 @@
     <string name="action_floating_window">نافذة عائمة</string>
     <string name="action_one_handed">وضع اليد الواحدة</string>
     <string name="action_split_screen">تقسيم الشاشة</string>
+    <string name="action_sidebar">الشريط الجانبي</string>
     <string name="action_screen_off">قفل الشاشة</string>
     <string name="action_screenshot">لقطة شاشة</string>
     <string name="action_launch_app">فتح تطبيق</string>

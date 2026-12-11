@@ -31,6 +31,7 @@ object ActionMetadata {
         EdgeAction.CONTROL_CENTER,
         EdgeAction.FLOATING_WINDOW,
         EdgeAction.SPLIT_SCREEN,
+        EdgeAction.SIDEBAR,
         EdgeAction.ONE_HANDED -> ActionCategory.SYSTEM
 
         EdgeAction.PLAY_PAUSE,
@@ -59,6 +60,7 @@ object ActionMetadata {
         EdgeAction.FLOATING_WINDOW -> HyperIcons.FloatingWindow
         EdgeAction.ONE_HANDED -> HyperIcons.OneHanded
         EdgeAction.SPLIT_SCREEN -> HyperIcons.SplitScreen
+        EdgeAction.SIDEBAR -> HyperIcons.Sidebar
         EdgeAction.SCREEN_OFF -> HyperIcons.ScreenOff
         EdgeAction.SCREENSHOT -> HyperIcons.Screenshot
         EdgeAction.LAUNCH_APP -> HyperIcons.Apps
@@ -85,7 +87,8 @@ object ActionMetadata {
         EdgeAction.CONTROL_CENTER -> if (isDark) Color(0xFF30D18A) else Color(0xFF16A366)
 
         EdgeAction.FLOATING_WINDOW,
-        EdgeAction.SPLIT_SCREEN -> if (isDark) Color(0xFFA77BFF) else Color(0xFF7C4DFF)
+        EdgeAction.SPLIT_SCREEN,
+        EdgeAction.SIDEBAR -> if (isDark) Color(0xFFA77BFF) else Color(0xFF7C4DFF)
 
         EdgeAction.ONE_HANDED,
         EdgeAction.AUTO_ROTATE -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
@@ -136,6 +139,7 @@ fun actionLabel(action: EdgeAction): String = when (action) {
     EdgeAction.FLOATING_WINDOW -> stringResource(R.string.action_floating_window)
     EdgeAction.ONE_HANDED -> stringResource(R.string.action_one_handed)
     EdgeAction.SPLIT_SCREEN -> stringResource(R.string.action_split_screen)
+    EdgeAction.SIDEBAR -> stringResource(R.string.action_sidebar)
     EdgeAction.SCREEN_OFF -> stringResource(R.string.action_screen_off)
     EdgeAction.SCREENSHOT -> stringResource(R.string.action_screenshot)
     EdgeAction.LAUNCH_APP -> stringResource(R.string.action_launch_app)

@@ -8,6 +8,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.xposed.EdgeLog
 import com.ziadzero.hyperedge.xposed.HookRegistry
 import com.ziadzero.hyperedge.xposed.actions.AssistActions
+import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
 import com.ziadzero.hyperedge.xposed.actions.MediaAndToolActions
 import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
 import com.ziadzero.hyperedge.xposed.actions.PanelController
@@ -71,6 +72,9 @@ internal object HyperActionExecutor {
                 }
                 EdgeAction.SPLIT_SCREEN -> PanelController.runAfterCollapse(mainHandler) {
                     NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
+                }
+                EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
+                    DockSidebarActions.requestSidebar(context)
                 }
                 EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)

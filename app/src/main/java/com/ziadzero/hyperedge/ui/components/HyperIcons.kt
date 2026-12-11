@@ -957,6 +957,38 @@ object HyperIcons {
         }
     }
 
+    /**
+     * HyperOS sidebar ("侧边应用栏" / GlobalDock) glyph: a docked rail on the left edge.
+     */
+    val Sidebar: ImageVector by lazy {
+        filledIcon("Sidebar", autoMirror = false) {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16.0f, 3.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(11.0f)
+                curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineTo(5.0f)
+                curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(16.0f, 19.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(5.0f)
+                horizontalLineToRelative(11.0f)
+                verticalLineTo(19.0f)
+                close()
+                moveTo(19.0f, 3.0f)
+                horizontalLineToRelative(2.0f)
+                verticalLineToRelative(18.0f)
+                horizontalLineToRelative(-2.0f)
+                verticalLineTo(3.0f)
+                close()
+            }
+        }
+    }
+
     val SplitScreen: ImageVector by lazy {
         filledIcon("SplitScreen", autoMirror = false) {
             path(fill = SolidColor(Color.Black)) {

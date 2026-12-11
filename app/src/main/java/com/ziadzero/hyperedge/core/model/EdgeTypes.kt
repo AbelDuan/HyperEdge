@@ -30,6 +30,7 @@ enum class EdgeAction(val id: String) {
     FLOATING_WINDOW("floating_window"),
     ONE_HANDED("one_handed"),
     SPLIT_SCREEN("split_screen"),
+    SIDEBAR("sidebar"),
     SCREEN_OFF("screen_off"),
     SCREENSHOT("screenshot"),
     LAUNCH_APP("launch_app"),
