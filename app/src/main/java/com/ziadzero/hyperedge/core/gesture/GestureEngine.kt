@@ -123,7 +123,6 @@ class GestureEngine {
         lastEffectiveOffset = 0f
         currentDirection = GestureDirection.STRAIGHT
         swipeLength = SwipeLength.SHORT
-        referenceWidthPx = 0f
     }
 
     fun onMotionEvent(
@@ -145,7 +144,6 @@ class GestureEngine {
         }
 
         if (actionMasked == ACTION_DOWN) {
-            referenceWidthPx = minOf(screenWidthPx, screenHeightPx).toFloat()
             return handleDown(x, y, screenWidthPx, screenHeightPx, density, isLandscape, config)
         }
 
@@ -179,6 +177,7 @@ class GestureEngine {
         config: EdgeConfig,
     ): GestureEvent {
         reset()
+        referenceWidthPx = minOf(screenWidthPx, screenHeightPx).toFloat()
         if (!config.masterEnabled) return GestureEvent.None
         if (isLandscape && config.disableInLandscape) return GestureEvent.None
 
