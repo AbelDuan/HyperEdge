@@ -103,7 +103,16 @@ class GestureEngine {
     private var swipeLength = SwipeLength.SHORT
     private var armed = false
 
+    /**
+     * Distance references the short side so a landscape panel (foldable inner screen, or a phone
+     * turned sideways) needs the same physical swipe as portrait instead of 1.4x more.
+     */
+    private var referenceWidthPx = 0f
+
     fun isTrackingOrActive(): Boolean = state == State.TRACKING || state == State.ACTIVE
+
+    private fun swipeReference(): Float =
+        if (referenceWidthPx > 0f) referenceWidthPx else 1080f
 
     fun isTracking(): Boolean = state == State.TRACKING
 
@@ -114,6 +123,7 @@ class GestureEngine {
         lastEffectiveOffset = 0f
         currentDirection = GestureDirection.STRAIGHT
         swipeLength = SwipeLength.SHORT
+        referenceWidthPx = 0f
     }
 
     fun onMotionEvent(
@@ -135,6 +145,7 @@ class GestureEngine {
         }
 
         if (actionMasked == ACTION_DOWN) {
+            referenceWidthPx = minOf(screenWidthPx, screenHeightPx).toFloat()
             return handleDown(x, y, screenWidthPx, screenHeightPx, density, isLandscape, config)
         }
 
@@ -228,7 +239,7 @@ class GestureEngine {
                 lastEffectiveOffset = effOffset
                 peakEffectiveOffset = effOffset
                 currentDirection = classifyDirection(angleDeg, dy, density, config.diagonalAngleDeg, previous = null)
-                val triggerPx = screenWidthPx * (config.triggerDistancePercent / 100f)
+                val triggerPx = swipeReference() * (config.triggerDistancePercent / 100f)
                 val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
                 val handle = config.handleFor(activeSide)
                 val action = handle.actionFor(currentDirection)
@@ -257,7 +268,7 @@ class GestureEngine {
             peakEffectiveOffset = effOffset
         }
 
-        val triggerPx = screenWidthPx * (config.triggerDistancePercent / 100f)
+        val triggerPx = swipeReference() * (config.triggerDistancePercent / 100f)
         val wasArmed = armed
         armed = effOffset > triggerPx
         val justArmed = !wasArmed && armed
@@ -269,7 +280,7 @@ class GestureEngine {
             config.longSwipeDistancePercent,
             config.triggerDistancePercent + MIN_LONG_GAP_PERCENT,
         )
-        val longEnterPx = screenWidthPx * (effectiveLongPct / 100f)
+        val longEnterPx = swipeReference() * (effectiveLongPct / 100f)
         val longExitPx = screenWidthPx * (
             (effectiveLongPct - LONG_HYSTERESIS_PERCENT).coerceAtLeast(config.triggerDistancePercent + 2f) / 100f
             )
@@ -309,7 +320,7 @@ class GestureEngine {
         val wasActive = state == State.ACTIVE
         val elapsedMs = if (eventTimeMs > downTimeMs) eventTimeMs - downTimeMs else 0L
         val isRetreating = (peakEffectiveOffset - lastEffectiveOffset) >= RETREAT_GUARD_DP * density
-        val triggerPx = screenWidthPx * (config.triggerDistancePercent / 100f)
+        val triggerPx = swipeReference() * (config.triggerDistancePercent / 100f)
         val minFlickPx = maxOf(FAST_FLICK_MIN_OFFSET_DP * density, triggerPx * FAST_FLICK_TRIGGER_RATIO)
         val speedDpPerMs = if (elapsedMs > 0L && density > 0f) {
             (lastEffectiveOffset / density) / elapsedMs.toFloat()
