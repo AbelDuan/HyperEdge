@@ -111,8 +111,11 @@ adb shell logcat -d | grep -E "DockSidebarBridge|Loaded HyperEdge|Hooking Securi
 
 ## 补丁归档
 
-`patches/0001-*.patch` 是「上游 + 我们的功能」的单个补丁，可在不改 git 历史的机器上重放：
+`patches/0001-hyperos-sidebar-and-sdk37.patch` 是「上游 v1.4.0 → 我们」的完整 diff（含 SDK 37 构建目标），
+可在不改 git 历史的机器上重放：
 
 ```bash
-git am patches/0001-*.patch
+git apply patches/0001-hyperos-sidebar-and-sdk37.patch
+# 或者直接：
+./scripts/sync-upstream.sh
 ```
