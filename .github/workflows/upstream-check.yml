@@ -1,0 +1,50 @@
+name: Upstream Check
+
+# Weekly reminder that Ziadzero0/HyperEdge moved, so the fork can be rebased with
+# scripts/sync-upstream.sh while the merge is still small.
+on:
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compare fork with upstream
+        shell: bash
+        run: |
+          git remote add upstream https://github.com/Ziadzero0/HyperEdge.git 2>/dev/null || true
+          git fetch upstream --tags --quiet
+          BEHIND=$(git rev-list --count HEAD..upstream/main)
+          AHEAD=$(git rev-list --count upstream/main..HEAD)
+          {
+            echo "## HyperEdge fork vs upstream"
+            echo ""
+            echo "- upstream commits not in fork: **$BEHIND**"
+            echo "- fork commits on top: **$AHEAD**"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BEHIND" -gt 0 ]; then
+            echo "### Incoming upstream commits" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            git log --oneline HEAD..upstream/main >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning title=Upstream moved::$BEHIND commit(s) behind. Run scripts/sync-upstream.sh locally."
+          else
+            echo "Fork is up to date with upstream." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Verify the sidebar patch still applies cleanly
+        shell: bash
+        run: |
+          # Dry-run: does our archived patch still apply on the current tree?
+          git apply --check patches/0001-hyperos-sidebar-and-sdk37.patch || \
+            echo "::warning title=Patch drift::patches/0001 no longer applies cleanly (expected after a rebase; regenerate it)."
