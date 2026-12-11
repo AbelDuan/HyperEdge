@@ -221,9 +221,12 @@ internal object SystemUiGestureStubHost {
 
                 configCallbacks?.let { cb -> runCatching { ctx?.unregisterComponentCallbacks(cb) } }
                 configCallbacks = null
+                val wm = windowManager
                 detachAllStubs()
                 HostDiagnostics.clearStubAttachments()
-                session.detachOverlays(wm, Looper.getMainLooper(), mainHandler, timeoutMs = 300L)
+                if (wm != null) {
+                    session.detachOverlays(wm, Looper.getMainLooper(), mainHandler, timeoutMs = 300L)
+                }
                 windowManager = null
                 keyguardManager = null
                 loggedFirstTouch.set(false)
