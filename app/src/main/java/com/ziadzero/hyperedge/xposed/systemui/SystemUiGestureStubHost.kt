@@ -766,7 +766,7 @@ internal object SystemUiGestureStubHost {
             val (screenW, screenH) = currentScreenSize(this)
             val res = resources
             val density = res.displayMetrics.density
-            val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val isLandscape = effectiveLandscape(res)
 
             return when (action) {
                 MotionEvent.ACTION_DOWN -> {
