@@ -2,6 +2,7 @@ package com.ziadzero.hyperedge.xposed.systemui
 
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
+import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -85,6 +86,9 @@ internal object SystemUiGestureStubHost {
     @Volatile private var lastTouchRawX: Float = 0f
     @Volatile private var displayListener: DisplayManager.DisplayListener? = null
     @Volatile private var activeDisplaySignature: String = ""
+    /** One stub pair per ON display, so folding never has to migrate a window between panels. */
+    private val allStubViews = ArrayList<Pair<EdgeStubWindowView, EdgeStubWindowView>>()
+    private var configCallbacks: ComponentCallbacks? = null
     private val stubRebuild = Runnable { rebuildStubsForActiveDisplay() }
     @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
 
@@ -155,14 +159,13 @@ internal object SystemUiGestureStubHost {
                 val initialResolved = resolveCurrent(initialGlobal).config
                 session.attachOverlays(ctx, wm, initialResolved, preferDisplayOverlay = true)
 
-                val viewCtx = displayCtx ?: ctx
-                val left = EdgeStubWindowView(viewCtx, EdgeSide.LEFT)
-                val right = EdgeStubWindowView(viewCtx, EdgeSide.RIGHT)
-                addStubWindow(wm, left)
-                addStubWindow(wm, right)
-                leftView = left
-                rightView = right
+                if (!attachStubsToAllDisplays(ctx)) {
+                    EdgeLog.e("No display accepted the stub windows")
+                    started.set(false)
+                    return@safeRun
+                }
                 activeDisplaySignature = displaySignature(ctx)
+                registerConfigurationCallbacks(ctx)
 
                 EdgeLog.safeRun("SystemUiStubHost.exclusionInit") { registerSystemGestureExclusion() }
                 EdgeLog.safeRun("SystemUiStubHost.receiverInit") { registerSystemStateReceiver(ctx) }
@@ -216,15 +219,11 @@ internal object SystemUiGestureStubHost {
                 }
                 displayListener = null
 
-                val wm = windowManager
-                if (wm != null) {
-                    leftView?.detachFromWindowManager(wm)
-                    rightView?.detachFromWindowManager(wm)
-                }
+                configCallbacks?.let { cb -> runCatching { ctx?.unregisterComponentCallbacks(cb) } }
+                configCallbacks = null
+                detachAllStubs()
                 HostDiagnostics.clearStubAttachments()
                 session.detachOverlays(wm, Looper.getMainLooper(), mainHandler, timeoutMs = 300L)
-                leftView = null
-                rightView = null
                 windowManager = null
                 keyguardManager = null
                 loggedFirstTouch.set(false)
@@ -298,34 +297,75 @@ internal object SystemUiGestureStubHost {
         val ctx = appContextRef ?: return
         if (!started.get()) return
         EdgeLog.safeRun("SystemUiStubHost.rebuild") {
-            val currentWm = windowManager
-            if (currentWm != null) {
-                leftView?.detachFromWindowManager(currentWm)
-                rightView?.detachFromWindowManager(currentWm)
-            }
-            leftView = null
-            rightView = null
+            detachAllStubs()
             unregisterSystemGestureExclusion()
-
-            val displayCtx = activeDisplayContext(ctx) ?: ctx
-            val wm = displayCtx.getSystemService(WindowManager::class.java)
-                ?: ctx.getSystemService(WindowManager::class.java)
-                ?: return@safeRun
-            windowManager = wm
-
-            val left = EdgeStubWindowView(displayCtx, EdgeSide.LEFT)
-            val right = EdgeStubWindowView(displayCtx, EdgeSide.RIGHT)
-            addStubWindow(wm, left)
-            addStubWindow(wm, right)
-            leftView = left
-            rightView = right
-
+            if (!attachStubsToAllDisplays(ctx)) return@safeRun
             registerSystemGestureExclusion()
             updateActiveUi(resolveCurrent(ConfigBridge.currentConfig).config)
             activeDisplaySignature = displaySignature(ctx)
             HostDiagnostics.recordEvent("I", "Stub", "rebuilt for new display")
             EdgeLog.i("Stub windows rebuilt for the active display")
         }
+    }
+
+    /**
+     * Attaches one stub pair to every display that is currently on. Foldables swap which panel
+     * backs `Display.DEFAULT_DISPLAY`; owning a pair per panel means no gesture is ever lost during
+     * the transition.
+     */
+    private fun attachStubsToAllDisplays(ctx: Context): Boolean {
+        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return false
+        for (display in dm.displays) {
+            if (display.state != Display.STATE_ON) continue
+            val displayCtx = ctx.createDisplayContext(display)
+            val wm = displayCtx.getSystemService(WindowManager::class.java) ?: continue
+            val left = EdgeStubWindowView(displayCtx, EdgeSide.LEFT)
+            val right = EdgeStubWindowView(displayCtx, EdgeSide.RIGHT)
+            addStubWindow(wm, left)
+            addStubWindow(wm, right)
+            allStubViews += left to right
+            EdgeLog.i("Stub windows attached to display ${display.displayId} (${display.name})")
+        }
+        val first = allStubViews.firstOrNull() ?: return false
+        leftView = first.first
+        rightView = first.second
+        windowManager = first.first.context.getSystemService(WindowManager::class.java)
+        return true
+    }
+
+    private fun detachAllStubs() {
+        for ((left, right) in allStubViews) {
+            runCatching {
+                left.context.getSystemService(WindowManager::class.java)?.let { left.detachFromWindowManager(it) }
+            }
+            runCatching {
+                right.context.getSystemService(WindowManager::class.java)?.let { right.detachFromWindowManager(it) }
+            }
+        }
+        allStubViews.clear()
+        leftView = null
+        rightView = null
+    }
+
+    /**
+     * Configuration changes fire reliably on fold/unfold even when the display listener does not,
+     * so they act as the primary trigger: rebuild only when the active panel geometry differs.
+     */
+    private fun registerConfigurationCallbacks(ctx: Context) {
+        val callbacks = object : ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                val signature = displaySignature(ctx)
+                if (signature.isNotEmpty() && signature != activeDisplaySignature) {
+                    EdgeLog.i("Panel geometry changed: $activeDisplaySignature -> $signature")
+                    activeDisplaySignature = signature
+                    scheduleStubRebuild()
+                }
+            }
+
+            override fun onLowMemory() = Unit
+        }
+        ctx.registerComponentCallbacks(callbacks)
+        configCallbacks = callbacks
     }
 
     private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
@@ -441,13 +481,15 @@ internal object SystemUiGestureStubHost {
         val navEnabled = SystemGestureGuard.isSystemGestureNavEnabled(ctx)
         val unlocked = keyguardManager?.isKeyguardLocked != true
         session.updatePreview(config, visible = navEnabled && unlocked)
-        refreshStubWindow(leftView, config)
-        refreshStubWindow(rightView, config)
+        for ((left, right) in allStubViews) {
+            refreshStubWindow(left, config)
+            refreshStubWindow(right, config)
+        }
     }
 
     private fun refreshStubWindow(view: EdgeStubWindowView?, config: EdgeConfig) {
         if (view == null || !view.isAttachedToWindow) return
-        val wm = windowManager ?: return
+        val wm = view.context.getSystemService(WindowManager::class.java) ?: return
         val desiredW = computeWindowWidthPx(view.side, config, view.resources)
         val lp = view.layoutParams as? WindowManager.LayoutParams
         if (lp != null && lp.width != desiredW) {
