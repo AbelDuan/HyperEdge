@@ -406,6 +406,14 @@ private fun MainSettingsContent(
     val primary = MaterialTheme.colorScheme.primary
     val activeHandle = config.handleFor(selectedSide)
     val activeOuterHandle = if (selectedSide == EdgeSide.LEFT) config.outerLeftHandle else config.outerRightHandle
+
+    // While any cover-panel override is on, the preview and its distance overlays must show the
+    // cover values, otherwise the diagram sits still while the sliders move.
+    val outerEditing = config.outerScreenTriggerPercent != null ||
+        config.outerScreenLongSwipePercent != null ||
+        config.outerLeftHandle != null ||
+        config.outerRightHandle != null
+    val previewConfig = if (outerEditing) config.forPanel(innerPanel = false) else config
     val updateOuterHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
         val base = activeOuterHandle ?: activeHandle
         val updated = transform(base)
@@ -487,7 +495,7 @@ private fun MainSettingsContent(
             )
 
             InteractivePhonePreview(
-                config = config,
+                config = previewConfig,
                 selectedSide = selectedSide,
                 selectedLength = activeLength,
                 onSelectSide = { selectedSide = it },
@@ -506,7 +514,11 @@ private fun MainSettingsContent(
                 icon = HyperIcons.Ruler,
                 iconTint = primary,
                 title = stringResource(R.string.section_dimensions),
-                summary = "${activeHandle.widthDp.roundToInt()}dp · ${activeHandle.heightPercent.roundToInt()}% · ${activeHandle.positionPercent.roundToInt()}% · ${(activeHandle.alpha * 100).roundToInt()}%",
+                summary = run {
+                    val shown = (if (outerEditing) previewConfig.handleFor(selectedSide) else activeHandle)
+                    "${shown.widthDp.roundToInt()}dp · ${shown.heightPercent.roundToInt()}% · " +
+                        "${shown.positionPercent.roundToInt()}% · ${(shown.alpha * 100).roundToInt()}%"
+                },
                 expanded = dimensionsExpanded,
                 onToggleExpand = { dimensionsExpanded = !dimensionsExpanded },
                 enabled = config.masterEnabled && activeHandle.enabled,
@@ -781,7 +793,7 @@ private fun MainSettingsContent(
         }
 
         EdgePreviewOverlay(
-            config = config,
+            config = previewConfig,
             highlightedSide = selectedSide,
             mode = previewMode,
             modifier = Modifier.fillMaxSize(),
