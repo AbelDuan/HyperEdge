@@ -146,3 +146,31 @@ git apply patches/0001-hyperos-sidebar-and-sdk37.patch
 # 或者直接：
 ./scripts/sync-upstream.sh
 ```
+
+## 发布流程
+
+| 项 | 值 |
+| --- | --- |
+| 版本号 | `app/build.gradle.kts` 的 `versionName` / `versionCode` |
+| tag | `v<versionName>`（当前 `v1.5.0`），push 后触发 `release.yml` |
+| 签名 keystore | 本机 `/root/.dsh/keystore/hyperedge-release.jks`（alias `hyperedge`，口令在 ACCOUNT.md） |
+| GitHub secrets | `RELEASE_KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`（已配置） |
+
+发布动作：
+
+```bash
+# 改版本号 → 提交 → 打 tag → 推
+git tag v1.5.0
+git push origin main --tags
+```
+
+`release.yml` 会跑单测、`assembleRelease`（用上面的 keystore 签名）、`apksigner verify`，
+并把 `HyperEdge-v<ver>.apk` + `SHA256SUMS.txt` 挂到 GitHub Release。
+
+上游若先发同名 tag，fork 用 `v1.5.0-yg.1` 之类的后缀区分（`git fetch upstream --tags` 遇到同名不同对象会拒绝更新，加后缀可避开）。
+
+## 上游漂移监控
+
+`.github/workflows/upstream-check.yml` 每周一跑一次：列出上游新增提交数与前几条 commit，
+并对 `patches/0001-*.patch` 做 `git apply --check` 干跑，补丁失效会在 run summary 里告警。
+看到告警就按本文件开头的同步流程 rebase，然后重新生成补丁。
