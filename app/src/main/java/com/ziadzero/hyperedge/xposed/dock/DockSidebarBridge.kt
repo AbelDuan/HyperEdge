@@ -2,17 +2,14 @@ package com.ziadzero.hyperedge.xposed.dock
 
 import android.content.Context
 import android.database.ContentObserver
-import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.view.View
 import com.ziadzero.hyperedge.xposed.EdgeLog
 import com.ziadzero.hyperedge.xposed.HookRegistry
 import com.ziadzero.hyperedge.xposed.Reflect
 import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
 import java.lang.ref.WeakReference
-import org.json.JSONArray
 
 /**
  * Security-center side of the native HyperOS sidebar ("侧边应用栏" / GlobalDock) action.
@@ -43,8 +40,9 @@ internal object DockSidebarBridge {
 
     private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
     private const val OVERLAY_BINDER_TYPE = "SidebarOverlayBinder"
+    private const val MANAGER_CLASS = "ub.l0"
     private const val PREPARE_METHOD = "K"
-    private const val EXPAND_METHOD = "q7"
+    private const val SHOW_METHOD = "L0"
     private const val IS_SHOWN_METHOD = "C1"
     private const val PREPARE_DELAY_MS = 320L
     private const val VERIFY_DELAY_MS = 520L
@@ -108,100 +106,52 @@ internal object DockSidebarBridge {
             return
         }
         val binder = resolveOverlayBinder(service)
-        if (binder == null) {
-            EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} field not found on ${service.javaClass.name}")
+        val manager = resolveManager(service)
+        if (binder == null || manager == null) {
+            EdgeLog.e(
+                "DockSidebarBridge: anchors missing (binder=${binder != null}, manager=${manager != null})"
+            )
             return
         }
-        val bounds = expandBounds(service, gestureAnchorY(service))
         val prepared = runCatching { Reflex.callNoArgBoolean(binder, PREPARE_METHOD) }.getOrNull()
-        EdgeLog.i("Sidebar prepare canShow=$prepared bounds=${bounds.contentToString()}")
-        mainHandler.postDelayed({ expand(binder, bounds, 1) }, PREPARE_DELAY_MS)
+        EdgeLog.i("Sidebar prepare canShow=$prepared")
+        mainHandler.postDelayed({ expand(binder, manager, 1) }, PREPARE_DELAY_MS)
     }
 
     /**
-     * Expands the panel and, if the first attempt is swallowed by the wrapper's own
-     * create/animate race (`dockViewAdded:false` on a cold process), expands once more.
+     * Shows the panel through `DockWindowManager.hideOrShowSidebar(true, false)` — the exact call
+     * the system makes for the native gesture. It computes its own placement, which is why no
+     * anchor rectangle is passed; passing one (the old `q7` path) put the panel wherever the
+     * finger happened to be instead of the system slot.
      */
-    private fun expand(binder: Any, bounds: IntArray, attempt: Int) {
-        runCatching { Reflex.callExpand(binder, EXPAND_METHOD, bounds) }
-            .onFailure { EdgeLog.e("DockSidebarBridge: expand failed", it) }
-            .onSuccess { EdgeLog.i("Sidebar expand attempt=$attempt bounds=${bounds.contentToString()}") }
+    private fun expand(binder: Any, manager: Any, attempt: Int) {
+        runCatching { Reflex.callShow(manager, SHOW_METHOD) }
+            .onFailure { EdgeLog.e("DockSidebarBridge: show failed", it) }
+            .onSuccess { EdgeLog.i("Sidebar show attempt=$attempt") }
 
         mainHandler.postDelayed({
             val shown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD) }.getOrNull()
             if (shown == false && attempt < MAX_EXPAND_ATTEMPTS) {
-                EdgeLog.i("Sidebar not visible yet, expanding again")
-                expand(binder, bounds, attempt + 1)
+                EdgeLog.i("Sidebar not visible yet, showing again")
+                expand(binder, manager, attempt + 1)
             } else if (shown == true) {
                 EdgeLog.i("Sidebar is on screen")
             }
         }, VERIFY_DELAY_MS)
     }
 
-    private fun gestureAnchorY(service: Any): Int {
-        val context = service as? Context ?: return -1
-        return Settings.Global.getInt(context.contentResolver, DockSidebarActions.ANCHOR_KEY, -1)
-    }
-
-    /**
-     * Anchor rectangle for the panel, in priority order: where the user's finger was, the live
-     * `DockAssistantView` handle, the bound recorded in secure settings, then a left-edge box.
-     */
-    private fun expandBounds(service: Any, anchorY: Int): IntArray {
-        val (screenWidth, screenHeight) = screenSize(service)
-        val handleWidth = (28 * density(service)).toInt().coerceIn(6, screenWidth)
-        val handleHeight = (screenHeight * 0.26f).toInt().coerceAtLeast(96)
-        if (anchorY in 1 until screenHeight) {
-            return handleBox(anchorY, handleWidth, handleHeight, screenHeight)
+    /** `com.miui.dock.DockWindowManager` (R8: `ub.l0`) — the object that owns the panel. */
+    private fun resolveManager(service: Any): Any? {
+        for (field in service.javaClass.declaredFields) {
+            val type = field.type
+            val looksLikeManager = type.name == MANAGER_CLASS ||
+                type.declaredMethods.any { it.name == SHOW_METHOD && it.parameterCount == 2 }
+            if (!looksLikeManager) continue
+            runCatching { field.isAccessible = true }
+            val value = runCatching { field.get(service) }.getOrNull()
+            if (value != null) return value
         }
-        handleWindowBounds()?.let { return it }
-        storedBounds(service)?.let { rect ->
-            val centerY = rect[1] + rect[3] / 2
-            return handleBox(centerY, handleWidth, handleHeight, screenHeight)
-        }
-        return handleBox(screenHeight / 2, handleWidth, handleHeight, screenHeight)
-    }
-
-    /** The dock manager anchors the panel on the *center* of the given rectangle. */
-    private fun handleBox(centerY: Int, width: Int, height: Int, screenHeight: Int): IntArray {
-        val top = (centerY - height / 2).coerceIn(0, (screenHeight - height).coerceAtLeast(0))
-        return intArrayOf(0, top, width, height)
-    }
-
-    private fun handleWindowBounds(): IntArray? = runCatching {
-        val globalClass = Class.forName("android.view.WindowManagerGlobal")
-        val instance = Reflect.callStaticMethod(globalClass, "getInstance") ?: return@runCatching null
-        val views = Reflect.getObjectField(instance, "mViews") as? Collection<*> ?: return@runCatching null
-        for (item in views) {
-            val view = item as? View ?: continue
-            if (!view.javaClass.simpleName.contains("DockAssistant", ignoreCase = true)) continue
-            if (view.width <= 0 || view.height <= 0) continue
-            val location = IntArray(2)
-            view.getLocationOnScreen(location)
-            return@runCatching intArrayOf(location[0], location[1], view.width, view.height)
-        }
-        null
-    }.getOrNull()
-
-    private fun storedBounds(service: Any): IntArray? = runCatching {
-        val context = service as? Context ?: return@runCatching null
-        val raw = Settings.Secure.getString(context.contentResolver, "sidebar_bounds")
-            ?: return@runCatching null
-        val first = JSONArray(raw).optJSONObject(0) ?: return@runCatching null
-        val rect = Rect(first.optInt("l"), first.optInt("t"), first.optInt("r"), first.optInt("b"))
-        if (rect.width() <= 0 || rect.height() <= 0) return@runCatching null
-        intArrayOf(rect.left, rect.top, rect.width(), rect.height())
-    }.getOrNull()
-
-    private fun screenSize(service: Any): Pair<Int, Int> {
-        val context = service as? Context ?: return 1080 to 2400
-        val metrics = context.resources.displayMetrics
-        return metrics.widthPixels to metrics.heightPixels
-    }
-
-    private fun density(service: Any): Float {
-        val context = service as? Context ?: return 3f
-        return context.resources.displayMetrics.density
+        return null
     }
 
     /** The `SidebarOverlayBinder` (a service field) is what the launcher talks to. */
@@ -230,17 +180,18 @@ internal object DockSidebarBridge {
             throw NoSuchMethodException("${target.javaClass.name}.$name()")
         }
 
-        fun callExpand(target: Any, name: String, bounds: IntArray) {
+        fun callShow(target: Any, name: String) {
             for (method in methods(target)) {
                 val types = method.parameterTypes
-                if (method.name == name && types.size == 5 && types.all { it == java.lang.Integer.TYPE }) {
+                if (method.name == name && types.size == 2 &&
+                    types[0] == java.lang.Boolean.TYPE && types[1] == java.lang.Boolean.TYPE
+                ) {
                     method.isAccessible = true
-                    val radius = (bounds[2].coerceAtMost(bounds[3]) / 2).coerceAtLeast(1)
-                    method.invoke(target, bounds[0], bounds[1], bounds[2], bounds[3], radius)
+                    method.invoke(target, true, false)
                     return
                 }
             }
-            throw NoSuchMethodException("${target.javaClass.name}.$name(int x5)")
+            throw NoSuchMethodException("${target.javaClass.name}.$name(boolean, boolean)")
         }
 
         private fun methods(target: Any): List<java.lang.reflect.Method> {
