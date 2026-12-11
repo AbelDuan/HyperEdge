@@ -284,13 +284,18 @@ internal object SystemUiGestureStubHost {
         displayListener = listener
     }
 
+    /**
+     * Includes the rotation: MIUI caches each stub's touch rectangle in its special-window table,
+     * and a landscape rotation does not change the physical size, so without the rotation here the
+     * cached portrait rectangle kept winning and gestures died on a rotated panel.
+     */
     private fun displaySignature(ctx: Context): String = runCatching {
-        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return@runCatching ""
+        val dm = ctx.getSystemService(DisplayManager.javaClass) ?: return@runCatching ""
         val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return@runCatching ""
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         display.getRealMetrics(metrics)
-        "${metrics.widthPixels}x${metrics.heightPixels}"
+        "${metrics.widthPixels}x${metrics.heightPixels}@${display.rotation}"
     }.getOrDefault("")
 
     private fun scheduleStubRebuild() {
