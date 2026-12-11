@@ -397,6 +397,7 @@ private fun MainSettingsContent(
     var pickingDirection by remember { mutableStateOf<GestureDirection?>(null) }
     var pickingAppForDirection by remember { mutableStateOf<GestureDirection?>(null) }
     var previewMode by rememberSaveable { mutableStateOf(PreviewOverlayMode.NONE) }
+    var editingOuterPanel by rememberSaveable { mutableStateOf(false) }
     var dimensionsExpanded by rememberSaveable { mutableStateOf(false) }
     var behaviorExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -410,11 +411,9 @@ private fun MainSettingsContent(
 
     // While any cover-panel override is on, the preview and its distance overlays must show the
     // cover values, otherwise the diagram sits still while the sliders move.
-    val outerEditing = config.outerScreenTriggerPercent != null ||
-        config.outerScreenLongSwipePercent != null ||
-        config.outerLeftHandle != null ||
-        config.outerRightHandle != null
-    val previewConfig = if (outerEditing) config.forPanel(innerPanel = false) else config
+    // The preview mirrors whichever panel the user is editing right now: dragging a global slider
+    // must animate the global handle, dragging a cover slider must animate the cover one.
+    val previewConfig = if (editingOuterPanel) config.forPanel(innerPanel = false) else config
     val updateOuterHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
         val base = activeOuterHandle ?: activeHandle
         val updated = transform(base)
@@ -516,7 +515,7 @@ private fun MainSettingsContent(
                 iconTint = primary,
                 title = stringResource(R.string.section_dimensions),
                 summary = run {
-                    val shown = (if (outerEditing) previewConfig.handleFor(selectedSide) else activeHandle)
+                    val shown = if (editingOuterPanel) previewConfig.handleFor(selectedSide) else activeHandle
                     "${shown.widthDp.roundToInt()}dp · ${shown.heightPercent.roundToInt()}% · " +
                         "${shown.positionPercent.roundToInt()}% · ${(shown.alpha * 100).roundToInt()}%"
                 },
@@ -532,7 +531,10 @@ private fun MainSettingsContent(
                     defaultValue = defaultHandle.widthDp,
                     valueRange = 12f..48f,
                     enabled = dimEnabled,
-                    onValueChange = { v -> updateActiveHandle { it.copy(widthDp = v) } },
+                    onValueChange = { v ->
+                        editingOuterPanel = false
+                        updateActiveHandle { it.copy(widthDp = v) }
+                    },
                     onDragStateChange = {
                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                     },
@@ -544,7 +546,10 @@ private fun MainSettingsContent(
                     defaultValue = defaultHandle.heightPercent,
                     valueRange = 18f..90f,
                     enabled = dimEnabled,
-                    onValueChange = { v -> updateActiveHandle { it.copy(heightPercent = v) } },
+                    onValueChange = { v ->
+                        editingOuterPanel = false
+                        updateActiveHandle { it.copy(heightPercent = v) }
+                    },
                     onDragStateChange = {
                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                     },
@@ -556,7 +561,10 @@ private fun MainSettingsContent(
                     defaultValue = defaultHandle.positionPercent,
                     valueRange = 10f..90f,
                     enabled = dimEnabled,
-                    onValueChange = { v -> updateActiveHandle { it.copy(positionPercent = v) } },
+                    onValueChange = { v ->
+                        editingOuterPanel = false
+                        updateActiveHandle { it.copy(positionPercent = v) }
+                    },
                     onDragStateChange = {
                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                     },
@@ -570,6 +578,7 @@ private fun MainSettingsContent(
                     checked = activeOuterHandle != null,
                     enabled = dimEnabled,
                     onCheckedChange = { on ->
+                        editingOuterPanel = on
                         onConfigChange(
                             if (on) {
                                 if (selectedSide == EdgeSide.LEFT) config.copy(outerLeftHandle = activeHandle)
@@ -590,7 +599,10 @@ private fun MainSettingsContent(
                         defaultValue = defaultHandle.widthDp,
                         valueRange = 12f..48f,
                         enabled = dimEnabled,
-                        onValueChange = { v -> updateOuterHandle { it.copy(widthDp = v) } },
+                        onValueChange = { v ->
+                            editingOuterPanel = true
+                            updateOuterHandle { it.copy(widthDp = v) }
+                        },
                         onDragStateChange = {
                             previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                         },
@@ -602,7 +614,10 @@ private fun MainSettingsContent(
                         defaultValue = defaultHandle.heightPercent,
                         valueRange = 18f..90f,
                         enabled = dimEnabled,
-                        onValueChange = { v -> updateOuterHandle { it.copy(heightPercent = v) } },
+                        onValueChange = { v ->
+                            editingOuterPanel = true
+                            updateOuterHandle { it.copy(heightPercent = v) }
+                        },
                         onDragStateChange = {
                             previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                         },
@@ -614,7 +629,10 @@ private fun MainSettingsContent(
                         defaultValue = defaultHandle.positionPercent,
                         valueRange = 10f..90f,
                         enabled = dimEnabled,
-                        onValueChange = { v -> updateOuterHandle { it.copy(positionPercent = v) } },
+                        onValueChange = { v ->
+                            editingOuterPanel = true
+                            updateOuterHandle { it.copy(positionPercent = v) }
+                        },
                         onDragStateChange = {
                             previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                         },
@@ -628,7 +646,10 @@ private fun MainSettingsContent(
                     valueRange = 0f..0.75f,
                     resetTolerance = 0.01f,
                     enabled = dimEnabled,
-                    onValueChange = { v -> updateActiveHandle { it.copy(alpha = v) } },
+                    onValueChange = { v ->
+                        editingOuterPanel = false
+                        updateActiveHandle { it.copy(alpha = v) }
+                    },
                     onDragStateChange = {
                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                     },
@@ -659,7 +680,10 @@ private fun MainSettingsContent(
                     defaultValue = defaultConfig.triggerDistancePercent,
                     valueRange = 8f..45f,
                     enabled = config.masterEnabled,
-                    onValueChange = { onConfigChange(config.copy(triggerDistancePercent = it)) },
+                    onValueChange = {
+                            editingOuterPanel = false
+                            onConfigChange(config.copy(triggerDistancePercent = it))
+                        },
                     onDragStateChange = {
                         previewMode = if (it) PreviewOverlayMode.SHORT_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                     },
@@ -676,7 +700,10 @@ private fun MainSettingsContent(
                         defaultValue = defaultConfig.longSwipeDistancePercent,
                         valueRange = 20f..80f,
                         enabled = config.masterEnabled,
-                        onValueChange = { onConfigChange(config.copy(longSwipeDistancePercent = it)) },
+                        onValueChange = {
+                            editingOuterPanel = false
+                            onConfigChange(config.copy(longSwipeDistancePercent = it))
+                        },
                         onDragStateChange = {
                             previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                         },
@@ -691,6 +718,7 @@ private fun MainSettingsContent(
                     checked = config.outerScreenTriggerPercent != null,
                     enabled = config.masterEnabled,
                     onCheckedChange = { on ->
+                        editingOuterPanel = on
                         onConfigChange(
                             if (on) {
                                 config.copy(
@@ -716,6 +744,7 @@ private fun MainSettingsContent(
                         valueRange = 8f..45f,
                         enabled = config.masterEnabled,
                         onValueChange = {
+                            editingOuterPanel = true
                             onConfigChange(config.copy(outerScreenTriggerPercent = it))
                         },
                         onDragStateChange = {
@@ -733,6 +762,7 @@ private fun MainSettingsContent(
                         valueRange = 20f..80f,
                         enabled = config.masterEnabled,
                         onValueChange = {
+                            editingOuterPanel = true
                             onConfigChange(config.copy(outerScreenLongSwipePercent = it))
                         },
                         onDragStateChange = {
@@ -747,7 +777,10 @@ private fun MainSettingsContent(
                     defaultValue = defaultConfig.diagonalAngleDeg,
                     valueRange = 15f..65f,
                     enabled = config.masterEnabled,
-                    onValueChange = { onConfigChange(config.copy(diagonalAngleDeg = it)) },
+                    onValueChange = {
+                            editingOuterPanel = false
+                            onConfigChange(config.copy(diagonalAngleDeg = it))
+                        },
                     onDragStateChange = {
                         previewMode = if (it) PreviewOverlayMode.DIAGONAL_ANGLE else PreviewOverlayMode.NONE
                     },
