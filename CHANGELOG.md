@@ -60,6 +60,8 @@
   the module scope so the bridge can live where the sidebar is actually rendered.
 
 ### Fork Maintenance
+- **Built against Android 17 (SDK 37):** `compileSdk 37`, `minSdk 35`, `targetSdk 37` — older APK
+  targets are silently skipped by LSPosed on HyperOS 3.
 - `scripts/sync-upstream.sh` rebases this fork onto `upstream/main` and runs the JVM test suite.
 - `docs/FORK.md` documents the conflict map and the ROM-specific obfuscated anchors
   (`ub.l0` / `L2`) that a HyperOS update may require.

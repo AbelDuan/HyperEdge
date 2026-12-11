@@ -72,6 +72,17 @@ adb pull /product/priv-app/MIUISecurityCenter/MIUISecurityCenter.apk
 jadx --single-class com.miui.gamebooster.service.DockWindowManagerService MIUISecurityCenter.apk
 ```
 
+## 构建目标
+
+| 项 | 值 | 原因 |
+| --- | --- | --- |
+| `compileSdk` | 37 | 对齐本机 Android 17 |
+| `minSdk` | 35 | 低于 35 的模块在本机 LSPosed 会被静默跳过 |
+| `targetSdk` | 37 | 同上；低于 37 时 logcat 里连模块横幅都没有 |
+
+这意味着本 fork 的 APK 只能装在 Android 15+ 上，与上游（minSdk 33）不同。若将来要给旧设备出包，
+在这三项上做一次 `flavor` 即可，功能代码无需改动。
+
 ## 安装与生效
 
 ```bash
