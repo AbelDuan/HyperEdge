@@ -48,6 +48,13 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.6.1 (fork)
+
+- **外屏独立距离设置：** 内屏与外屏宽度、密度不同，同一组百分比在两边手感不一致
+  （内屏刚好、外屏全部被判成长滑）。灵敏度区新增「外屏单独设置距离」，可为外屏单独指定
+  触发距离与长滑距离；未开启时沿用全局值。
+- **构建：** release 不再跑 `lintVital`（它依赖 Maven Central 的 groovy，偶发 429 会整包失败）。
+
 ## v1.6.0 (fork)
 
 首个面向折叠屏的正式版：内屏、外屏、横屏、竖屏现在共用同一套手势判定。
