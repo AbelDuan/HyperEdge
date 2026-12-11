@@ -16,6 +16,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Parcel
 import android.provider.Settings
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -81,6 +83,9 @@ internal object SystemUiGestureStubHost {
     @Volatile private var cachedFgKey: String? = "__unset__"
     @Volatile private var lastTouchRawY: Float = 0f
     @Volatile private var lastTouchRawX: Float = 0f
+    @Volatile private var displayListener: DisplayManager.DisplayListener? = null
+    @Volatile private var activeDisplaySignature: String = ""
+    private val stubRebuild = Runnable { rebuildStubsForActiveDisplay() }
     @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
 
     private var activeStreamConfig: EdgeConfig = EdgeConfig()
@@ -134,7 +139,9 @@ internal object SystemUiGestureStubHost {
 
         val runStart = Runnable {
             EdgeLog.safeRun("SystemUiGestureStubHost.start") {
-                val wm = ctx.getSystemService(WindowManager::class.java)
+                val displayCtx = activeDisplayContext(ctx)
+                val wm = displayCtx?.getSystemService(WindowManager::class.java)
+                    ?: ctx.getSystemService(WindowManager::class.java)
                 if (wm == null) {
                     started.set(false)
                     return@safeRun
@@ -148,16 +155,19 @@ internal object SystemUiGestureStubHost {
                 val initialResolved = resolveCurrent(initialGlobal).config
                 session.attachOverlays(ctx, wm, initialResolved, preferDisplayOverlay = true)
 
-                val left = EdgeStubWindowView(ctx, EdgeSide.LEFT)
-                val right = EdgeStubWindowView(ctx, EdgeSide.RIGHT)
+                val viewCtx = displayCtx ?: ctx
+                val left = EdgeStubWindowView(viewCtx, EdgeSide.LEFT)
+                val right = EdgeStubWindowView(viewCtx, EdgeSide.RIGHT)
                 addStubWindow(wm, left)
                 addStubWindow(wm, right)
                 leftView = left
                 rightView = right
+                activeDisplaySignature = displaySignature(ctx)
 
                 EdgeLog.safeRun("SystemUiStubHost.exclusionInit") { registerSystemGestureExclusion() }
                 EdgeLog.safeRun("SystemUiStubHost.receiverInit") { registerSystemStateReceiver(ctx) }
                 EdgeLog.safeRun("SystemUiStubHost.navObserverInit") { registerNavObserver(ctx) }
+                EdgeLog.safeRun("SystemUiStubHost.displayListenerInit") { registerDisplayListener(ctx) }
 
                 ConfigBridge.registerListener { newConfig ->
                     ForegroundAppTracker.syncEnabled(ctx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
@@ -198,6 +208,13 @@ internal object SystemUiGestureStubHost {
                 }
                 systemStateReceiver = null
                 navObserver = null
+                mainHandler.removeCallbacks(stubRebuild)
+                displayListener?.let { l ->
+                    runCatching {
+                        ctx?.getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(l)
+                    }
+                }
+                displayListener = null
 
                 val wm = windowManager
                 if (wm != null) {
@@ -227,6 +244,87 @@ internal object SystemUiGestureStubHost {
                 latch.countDown()
             }
             runCatching { latch.await(300L, TimeUnit.MILLISECONDS) }
+        }
+    }
+
+    /** Context of the display that is currently in front (folded cover screen vs. inner screen). */
+    private fun activeDisplayContext(ctx: Context): Context? = runCatching {
+        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return@runCatching null
+        val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return@runCatching null
+        ctx.createDisplayContext(display)
+    }.getOrNull()
+
+    /**
+     * Folding the device swaps which physical panel backs `Display.DEFAULT_DISPLAY`; a stub window
+     * attached to the previous panel stops receiving touches, which is why gestures kept working on
+     * the cover screen only. Rebuild the windows (and re-register the exclusion region) whenever the
+     * display set changes.
+     */
+    private fun registerDisplayListener(ctx: Context) {
+        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return
+        val listener = object : DisplayManager.DisplayListener {
+            override fun onDisplayAdded(displayId: Int) = scheduleStubRebuild()
+            override fun onDisplayRemoved(displayId: Int) = scheduleStubRebuild()
+            override fun onDisplayChanged(displayId: Int) {
+                // Brightness / refresh-rate changes also land here; only rebuild on geometry swaps.
+                val signature = displaySignature(ctx)
+                if (signature.isNotEmpty() && signature != activeDisplaySignature) {
+                    EdgeLog.i("Active display changed: $activeDisplaySignature -> $signature")
+                    activeDisplaySignature = signature
+                    scheduleStubRebuild()
+                }
+            }
+        }
+        dm.registerDisplayListener(listener, mainHandler)
+        displayListener = listener
+    }
+
+    private fun displaySignature(ctx: Context): String = runCatching {
+        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return@runCatching ""
+        val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return@runCatching ""
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        "${metrics.widthPixels}x${metrics.heightPixels}"
+    }.getOrDefault("")
+
+    private fun scheduleStubRebuild() {
+        if (!started.get()) return
+        mainHandler.removeCallbacks(stubRebuild)
+        mainHandler.postDelayed(stubRebuild, 400L)
+    }
+
+    private fun rebuildStubsForActiveDisplay() {
+        val ctx = appContextRef ?: return
+        if (!started.get()) return
+        EdgeLog.safeRun("SystemUiStubHost.rebuild") {
+            val currentWm = windowManager
+            if (currentWm != null) {
+                leftView?.detachFromWindowManager(currentWm)
+                rightView?.detachFromWindowManager(currentWm)
+            }
+            leftView = null
+            rightView = null
+            unregisterSystemGestureExclusion()
+
+            val displayCtx = activeDisplayContext(ctx) ?: ctx
+            val wm = displayCtx.getSystemService(WindowManager::class.java)
+                ?: ctx.getSystemService(WindowManager::class.java)
+                ?: return@safeRun
+            windowManager = wm
+
+            val left = EdgeStubWindowView(displayCtx, EdgeSide.LEFT)
+            val right = EdgeStubWindowView(displayCtx, EdgeSide.RIGHT)
+            addStubWindow(wm, left)
+            addStubWindow(wm, right)
+            leftView = left
+            rightView = right
+
+            registerSystemGestureExclusion()
+            updateActiveUi(resolveCurrent(ConfigBridge.currentConfig).config)
+            activeDisplaySignature = displaySignature(ctx)
+            HostDiagnostics.recordEvent("I", "Stub", "rebuilt for new display")
+            EdgeLog.i("Stub windows rebuilt for the active display")
         }
     }
 
