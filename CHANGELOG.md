@@ -59,6 +59,13 @@
 - **Security center host scope:** `com.miui.securitycenter` (all of its processes) is now part of
   the module scope so the bridge can live where the sidebar is actually rendered.
 
+### Fixes (fork, after device verification)
+- **Panel placement:** the action now expands the real sidebar panel with the geometry the stock
+  launcher uses (16dp × 35dp bar, 13dp inset, 105dp from top, 5dp radius) on the edge the gesture
+  came from, instead of a hardcoded 6×135 box. `showSidebar()` and `hideOrShowSidebar()` are both
+  unsuitable: the first bails out in swipe-gesture summon mode, the second only reveals the small
+  trigger bar.
+
 ### Fork Maintenance
 - **Built against Android 17 (SDK 37):** `compileSdk 37`, `minSdk 35`, `targetSdk 37` — older APK
   targets are silently skipped by LSPosed on HyperOS 3.

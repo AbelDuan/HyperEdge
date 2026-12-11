@@ -49,9 +49,9 @@ git push origin main --tags
 因此链路是：
 
 ```
-SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request（SystemUI 持有 WRITE_SECURE_SETTINGS）
+SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_request + 触点 X
              → 安全中心内 DockSidebarBridge 的 ContentObserver
-             → DockWindowManager.showSidebar()（与桌面手势走的同一条原生路径）
+             → ISidebarOverlay.K() 准备 → q7(官方锚条矩形) 展开（与桌面手势同一条调用）
 ```
 
 `DockSidebarBridge` 里两处 ROM 锚点在文件头部集中声明：
@@ -62,16 +62,23 @@ SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_req
 | `OVERLAY_BINDER_TYPE` | `SidebarOverlayBinder` | 服务里持有 `ISidebarOverlay` 实现的字段（按类型名匹配，不认混淆字段名） |
 | `PREPARE_METHOD` | `K` | `boolean canShowNewDock()`，准备侧边栏容器 |
 | `EXPAND_METHOD` | `q7` | `void showNewDockSidebar(int x, int y, int w, int h, int radius)`，展开面板 |
+| `IS_SHOWN_METHOD` | `C1` | `boolean isNewDockShowing()`，展开后复核 |
+| `ANCHOR_*_DP` | 13 / 16 / 35 / 105 / 5 | 官方锚条几何：贴边 13dp、宽 16dp、高 35dp、距顶 105dp、圆角 5dp |
 
-**不要再走 `DockWindowManager.showSidebar()`（`ub.l0.L2`）**。它开头就是：
+**官方手势的真实调用**（在本机 HyperOS 3 / Android 17 上抓到的两组，density 3.28）：
 
-```java
-if (com.miui.dock.c.e() != SIDEBAR && N0().c() != 1) return;   // 呼出方式是「侧滑手势」时直接退出
+```
+右边缘：showNewDockFromLauncher x:1127 y:346 w:52 h:115 r:17   isLeft:false
+左边缘：showNewDockFromLauncher x:45   y:351 w:52 h:115 r:17   isLeft:true
 ```
 
-也就是说，只要用户把侧边栏的「呼出方式」选成侧滑手势（`toolbox_invocation_method=1`，默认值），
-`showSidebar()` 永远什么都不做——这正是第一次实现"有触感但没反应"的原因。
-桌面手势走的是 `K()` → `q7(...)`，这条路径没有该判断。
+换算成 dp 就是上表的几何；左右由 `x < 屏宽/2` 决定（`y2.o(x, ctx)`）。
+我们把手势触点的 X 传进桥接，用它选边，因此从哪边滑就从哪边弹。
+
+**不要用 `DockWindowManager.showSidebar()`（`ub.l0.L2`）**：它开头就判断
+`toolbox_invocation_method == SIDEBAR || dockType == 1`，侧滑手势模式（默认）下直接 return。
+**也不要用 `hideOrShowSidebar()`（`L0`）**：它只切换已存在容器的可见性，效果是露出那条
+"触发小白条"而不是完整面板，而且 `V0()` 为真时立刻 return。
 
 面板的锚点矩形 `(x, y, w, h)` 取顺序：
 
