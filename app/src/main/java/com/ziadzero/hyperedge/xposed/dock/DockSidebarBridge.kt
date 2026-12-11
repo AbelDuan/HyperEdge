@@ -70,7 +70,38 @@ internal object DockSidebarBridge {
             chain.thisObject?.let { service -> attach(service as? Context, service) }
             result
         }
+        installLauncherTraceHook(registry, serviceClass)
         EdgeLog.i("DockSidebarBridge installed in security center")
+    }
+
+    /**
+     * Read-only trace of the launcher's own expand call, so the system placement arguments can be
+     * observed on a device where the native gesture is available. Logs only; the call proceeds
+     * untouched.
+     */
+    private fun installLauncherTraceHook(registry: HookRegistry, serviceClass: Class<*>) {
+        val binderClass = runCatching {
+            Class.forName(serviceClass.name + "$SidebarOverlayBinder", false, serviceClass.classLoader)
+        }.getOrNull()
+        if (binderClass == null) {
+            EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} class not found for tracing")
+            return
+        }
+        val expand = binderClass.declaredMethods.firstOrNull { method ->
+            method.parameterCount == 5 && method.parameterTypes.all { it == java.lang.Integer.TYPE }
+        }
+        if (expand == null) {
+            EdgeLog.e("DockSidebarBridge: launcher expand method not found")
+            return
+        }
+        registry.hook("dock.launcherExpand", expand) { chain ->
+            val args = chain.args
+            EdgeLog.i(
+                "Launcher sidebar expand: x=${args.getOrNull(0)} y=${args.getOrNull(1)} " +
+                    "w=${args.getOrNull(2)} h=${args.getOrNull(3)} r=${args.getOrNull(4)}"
+            )
+            chain.proceed()
+        }
     }
 
     fun detach(context: Context?) {
