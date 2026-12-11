@@ -25,12 +25,12 @@ val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull
 
 android {
     namespace = "com.ziadzero.hyperedge"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "io.github.ziadzero0.hyperedge"
-        minSdk = 33
-        targetSdk = 36
+        minSdk = 35
+        targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
 
