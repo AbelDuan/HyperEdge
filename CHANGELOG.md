@@ -48,6 +48,12 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.6.3 (fork)
+
+- **预览跟随外屏设置：** 手机预览图与滑动距离/手柄尺寸的叠加指示此前仍读全局配置，
+  拖动外屏滑块时画面不动。启用任意外屏覆盖后，预览改用合成后的外屏配置渲染，
+  尺寸摘要也显示外屏数值。
+
 ## v1.6.2 (fork)
 
 - **外屏单独尺寸：** 除距离外，手柄的宽度、高度、位置现在也能为外屏单独设置（尺寸与位置区新增开关，
