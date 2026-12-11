@@ -27,6 +27,13 @@ android {
     namespace = "com.ziadzero.hyperedge"
     compileSdk = 37
 
+    lint {
+        // Release builds do not run lintVital: its analyzer pulls org.apache.groovy from Maven
+        // Central, which intermittently answers 429 and then blocks the whole signed build.
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     defaultConfig {
         applicationId = "io.github.ziadzero0.hyperedge"
         minSdk = 35
