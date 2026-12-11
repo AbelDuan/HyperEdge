@@ -20,8 +20,8 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
 val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
 val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 
-val appVersionName = providers.gradleProperty("versionName").orElse("1.6.3").get()
-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 106300
+val appVersionName = providers.gradleProperty("versionName").orElse("1.6.4").get()
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 106400
 
 android {
     namespace = "com.ziadzero.hyperedge"

@@ -48,6 +48,12 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.6.4 (fork)
+
+- **折叠/展开不再收起面板：** 各设置分组的展开状态、当前左右侧与长短滑选择此前是普通
+  `remember`，折叠屏切换会重建 Activity 并全部复位。现改用 `rememberSaveable` 保持。
+- **外屏参数规范化：** 外屏距离与手柄参数现在和全局值走同一套取值范围约束。
+
 ## v1.6.3 (fork)
 
 - **预览跟随外屏设置：** 手机预览图与滑动距离/手柄尺寸的叠加指示此前仍读全局配置，
