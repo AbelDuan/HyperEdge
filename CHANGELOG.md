@@ -48,6 +48,19 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.5.5 (fork)
+
+### New Features
+- **简体中文界面：** 新增 `values-zh-rCN/strings.xml`，全部 189 条文案已本地化（动作名、健康检查、
+  诊断、分应用规则、更新提示等），随系统语言自动切换；仓库信息指向本 fork。
+
+### Fixes (foldable / landscape)
+- 展开内屏后手势失效：内屏按横屏处理，命中上游默认的 `disableInLandscape`，触摸窗被压成 1px；
+  现在短边 ≥500dp 的面板视为平板，不套用横屏禁用。
+- 横屏手势"时好时坏"：触发距离原按屏幕宽度百分比计算（横屏 2364 宽 → 需滑 189px，竖屏仅 134px），
+  改为按短边计算，横竖手感一致。
+- 折叠屏切换时手势丢失：现在每块亮屏各挂一套触摸窗，切换不再搬窗口。
+
 ## v1.5.1 (fork)
 
 ### Fixes
