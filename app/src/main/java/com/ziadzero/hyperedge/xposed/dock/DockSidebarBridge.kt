@@ -81,7 +81,7 @@ internal object DockSidebarBridge {
      */
     private fun installLauncherTraceHook(registry: HookRegistry, serviceClass: Class<*>) {
         val binderClass = runCatching {
-            Class.forName(serviceClass.name + "$SidebarOverlayBinder", false, serviceClass.classLoader)
+            Class.forName(serviceClass.name + "\$" + OVERLAY_BINDER_TYPE, false, serviceClass.classLoader)
         }.getOrNull()
         if (binderClass == null) {
             EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} class not found for tracing")
