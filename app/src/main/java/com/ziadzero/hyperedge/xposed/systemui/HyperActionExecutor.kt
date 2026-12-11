@@ -51,6 +51,7 @@ internal object HyperActionExecutor {
         context: Context,
         action: EdgeAction,
         appPackage: String? = null,
+        anchorX: Float? = null,
         anchorY: Float? = null,
     ) {
         if (action == EdgeAction.NONE) return
@@ -79,7 +80,7 @@ internal object HyperActionExecutor {
                     NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
                 }
                 EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
-                    DockSidebarActions.requestSidebar(context, anchorY)
+                    DockSidebarActions.requestSidebar(context, anchorX, anchorY)
                 }
                 EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)

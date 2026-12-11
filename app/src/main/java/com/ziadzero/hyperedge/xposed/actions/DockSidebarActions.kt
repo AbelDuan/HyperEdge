@@ -24,18 +24,22 @@ internal object DockSidebarActions {
     /** Global settings key polled by the security-center bridge; only the counter value matters. */
     const val SETTING_KEY = "hyperedge_sidebar_request"
 
-    /** Screen-space Y of the touch that opened the gesture, so the panel appears where the finger was. */
+    /** Screen-space touch that opened the gesture; the bridge uses X to pick the edge. */
+    const val ANCHOR_X_KEY = "hyperedge_sidebar_anchor_x"
     const val ANCHOR_KEY = "hyperedge_sidebar_anchor_y"
 
-    fun requestSidebar(context: Context, anchorY: Float? = null) {
+    fun requestSidebar(context: Context, anchorX: Float? = null, anchorY: Float? = null) {
         val resolver = context.contentResolver
         val next = Settings.Global.getInt(resolver, SETTING_KEY, 0) + 1
         runCatching {
             if (anchorY != null && anchorY > 0f) {
                 Settings.Global.putInt(resolver, ANCHOR_KEY, anchorY.toInt())
             }
+            if (anchorX != null && anchorX >= 0f) {
+                Settings.Global.putInt(resolver, ANCHOR_X_KEY, anchorX.toInt())
+            }
             Settings.Global.putInt(resolver, SETTING_KEY, next)
-            EdgeLog.d("Sidebar request dispatched (#$next, anchorY=${anchorY?.toInt() ?: -1})")
+            EdgeLog.d("Sidebar request dispatched (#$next, anchor=${anchorX?.toInt() ?: -1},${anchorY?.toInt() ?: -1})")
         }.onFailure {
             EdgeLog.e("Sidebar request rejected by settings provider", it)
         }

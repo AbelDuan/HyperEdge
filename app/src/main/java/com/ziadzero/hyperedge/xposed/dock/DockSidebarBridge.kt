@@ -19,19 +19,20 @@ import java.lang.ref.WeakReference
  * `com.miui.gamebooster.service.DockWindowManagerService`, guarded by
  * `com.miui.securitycenter.permission.ACCESS_SECURITY_CENTER_PROVIDER`, which SystemUI does not
  * hold. This bridge therefore runs inside the security-center process, observes the private
- * counter written by [DockSidebarActions] and replays the launcher's own sequence on the overlay
+ * counter written by [DockSidebarActions] and replays the launcher's own call on the overlay
  * binder.
  *
- * Launcher sequence (both on `ISidebarOverlay`):
- * 1. `K()` — canShowNewDock(): prepares the sidebar wrapper.
- * 2. `q7(x, y, w, h, radius)` — showNewDockSidebar(): anchors and expands the panel.
+ * What the native gesture does (captured from a real swipe on HyperOS 3 / Android 17):
  *
- * `DockWindowManager.showSidebar()` (`L2`) is deliberately *not* used: it returns immediately
- * unless `toolbox_invocation_method == SIDEBAR` or the dock type is the game/video toolbox, so it
- * can never expand the sidebar while the user has the swipe-gesture summon mode selected.
+ * ```
+ * showNewDockFromLauncher x:1127 y:346 w:52 h:115 r:17   isLeft:false   // right edge
+ * showNewDockFromLauncher x:45   y:351 w:52 h:115 r:17   isLeft:true    // left edge
+ * ```
  *
- * The anchor rectangle comes from the gesture that triggered the action (screen-space Y of the
- * finger), so the panel appears where the user swiped instead of at a hardcoded slot.
+ * That is a 16dp × 35dp anchor bar inset 13dp from the edge, 105dp from the top, at density 3.28.
+ * `DockWindowManager.hideOrShowSidebar()` is *not* used: it only toggles the visibility of the
+ * already-built container (which surfaces the small trigger bar, not the panel) and returns early
+ * whenever the wrapper already exists.
  *
  * ROM-specific anchors are declared here so a HyperOS update can be repaired by touching this
  * file only.
@@ -40,13 +41,19 @@ internal object DockSidebarBridge {
 
     private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
     private const val OVERLAY_BINDER_TYPE = "SidebarOverlayBinder"
-    private const val MANAGER_CLASS = "ub.l0"
     private const val PREPARE_METHOD = "K"
-    private const val SHOW_METHOD = "L0"
+    private const val EXPAND_METHOD = "q7"
     private const val IS_SHOWN_METHOD = "C1"
-    private const val PREPARE_DELAY_MS = 320L
+    private const val PREPARE_DELAY_MS = 260L
     private const val VERIFY_DELAY_MS = 520L
     private const val MAX_EXPAND_ATTEMPTS = 2
+
+    // Anchor bar geometry measured from the stock launcher call at density 3.28.
+    private const val ANCHOR_MARGIN_DP = 13f
+    private const val ANCHOR_WIDTH_DP = 16f
+    private const val ANCHOR_HEIGHT_DP = 35f
+    private const val ANCHOR_TOP_DP = 105f
+    private const val ANCHOR_RADIUS_DP = 5f
 
     @Volatile private var serviceRef: WeakReference<Any>? = null
     @Volatile private var observer: ContentObserver? = null
@@ -75,8 +82,8 @@ internal object DockSidebarBridge {
     }
 
     /**
-     * Read-only trace of the launcher's own expand call, so the system placement arguments can be
-     * observed on a device where the native gesture is available. Logs only; the call proceeds
+     * Read-only trace of the launcher's own expand call, so the system placement arguments stay
+     * observable on a device where the native gesture is available. Logs only; the call proceeds
      * untouched.
      */
     private fun installLauncherTraceHook(registry: HookRegistry, serviceClass: Class<*>) {
@@ -84,7 +91,7 @@ internal object DockSidebarBridge {
             Class.forName(serviceClass.name + "\$" + OVERLAY_BINDER_TYPE, false, serviceClass.classLoader)
         }.getOrNull()
         if (binderClass == null) {
-            EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} class not found for tracing")
+            EdgeLog.e("DockSidebarBridge: $OVERLAY_BINDER_TYPE class not found for tracing")
             return
         }
         val expand = binderClass.declaredMethods.firstOrNull { method ->
@@ -137,52 +144,63 @@ internal object DockSidebarBridge {
             return
         }
         val binder = resolveOverlayBinder(service)
-        val manager = resolveManager(service)
-        if (binder == null || manager == null) {
-            EdgeLog.e(
-                "DockSidebarBridge: anchors missing (binder=${binder != null}, manager=${manager != null})"
-            )
+        if (binder == null) {
+            EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} field not found on ${service.javaClass.name}")
             return
         }
+        val bounds = anchorBounds(service)
         val prepared = runCatching { Reflex.callNoArgBoolean(binder, PREPARE_METHOD) }.getOrNull()
-        EdgeLog.i("Sidebar prepare canShow=$prepared")
-        mainHandler.postDelayed({ expand(binder, manager, 1) }, PREPARE_DELAY_MS)
+        EdgeLog.i("Sidebar prepare canShow=$prepared bounds=${bounds.contentToString()}")
+        mainHandler.postDelayed({ expand(binder, bounds, 1) }, PREPARE_DELAY_MS)
     }
 
     /**
-     * Shows the panel through `DockWindowManager.hideOrShowSidebar(true, false)` — the exact call
-     * the system makes for the native gesture. It computes its own placement, which is why no
-     * anchor rectangle is passed; passing one (the old `q7` path) put the panel wherever the
-     * finger happened to be instead of the system slot.
+     * Expands the panel exactly like the stock gesture, then verifies through
+     * `isNewDockShowing()`; a cold process swallows the first expand (the wrapper is still being
+     * built), so it is retried once.
      */
-    private fun expand(binder: Any, manager: Any, attempt: Int) {
-        runCatching { Reflex.callShow(manager, SHOW_METHOD) }
-            .onFailure { EdgeLog.e("DockSidebarBridge: show failed", it) }
-            .onSuccess { EdgeLog.i("Sidebar show attempt=$attempt") }
+    private fun expand(binder: Any, bounds: IntArray, attempt: Int) {
+        val radius = (ANCHOR_RADIUS_DP * densityOf(serviceRef?.get())).toInt().coerceAtLeast(1)
+        runCatching { Reflex.callExpand(binder, EXPAND_METHOD, bounds, radius) }
+            .onFailure { EdgeLog.e("DockSidebarBridge: expand failed", it) }
+            .onSuccess { EdgeLog.i("Sidebar expand attempt=$attempt") }
 
         mainHandler.postDelayed({
             val shown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD) }.getOrNull()
             if (shown == false && attempt < MAX_EXPAND_ATTEMPTS) {
-                EdgeLog.i("Sidebar not visible yet, showing again")
-                expand(binder, manager, attempt + 1)
+                EdgeLog.i("Sidebar not visible yet, expanding again")
+                expand(binder, bounds, attempt + 1)
             } else if (shown == true) {
                 EdgeLog.i("Sidebar is on screen")
             }
         }, VERIFY_DELAY_MS)
     }
 
-    /** `com.miui.dock.DockWindowManager` (R8: `ub.l0`) — the object that owns the panel. */
-    private fun resolveManager(service: Any): Any? {
-        for (field in service.javaClass.declaredFields) {
-            val type = field.type
-            val looksLikeManager = type.name == MANAGER_CLASS ||
-                type.declaredMethods.any { it.name == SHOW_METHOD && it.parameterCount == 2 }
-            if (!looksLikeManager) continue
-            runCatching { field.isAccessible = true }
-            val value = runCatching { field.get(service) }.getOrNull()
-            if (value != null) return value
-        }
-        return null
+    /**
+     * Anchor bar on the edge the gesture came from, using the geometry the stock launcher passes.
+     */
+    private fun anchorBounds(service: Any): IntArray {
+        val context = service as? Context ?: return intArrayOf(45, 346, 52, 115)
+        val metrics = context.resources.displayMetrics
+        val density = metrics.density
+        val screenWidth = metrics.widthPixels
+        val anchorX = Settings.Global.getInt(
+            context.contentResolver,
+            DockSidebarActions.ANCHOR_X_KEY,
+            -1,
+        )
+        val fromLeftEdge = anchorX < 0 || anchorX < screenWidth / 2
+        val margin = (ANCHOR_MARGIN_DP * density).toInt()
+        val width = (ANCHOR_WIDTH_DP * density).toInt().coerceAtLeast(1)
+        val height = (ANCHOR_HEIGHT_DP * density).toInt().coerceAtLeast(1)
+        val top = (ANCHOR_TOP_DP * density).toInt()
+        val x = if (fromLeftEdge) margin else (screenWidth - margin - width).coerceAtLeast(0)
+        return intArrayOf(x, top, width, height)
+    }
+
+    private fun densityOf(service: Any?): Float {
+        val context = service as? Context ?: return 3f
+        return context.resources.displayMetrics.density
     }
 
     /** The `SidebarOverlayBinder` (a service field) is what the launcher talks to. */
@@ -211,18 +229,16 @@ internal object DockSidebarBridge {
             throw NoSuchMethodException("${target.javaClass.name}.$name()")
         }
 
-        fun callShow(target: Any, name: String) {
+        fun callExpand(target: Any, name: String, bounds: IntArray, radius: Int) {
             for (method in methods(target)) {
                 val types = method.parameterTypes
-                if (method.name == name && types.size == 2 &&
-                    types[0] == java.lang.Boolean.TYPE && types[1] == java.lang.Boolean.TYPE
-                ) {
+                if (method.name == name && types.size == 5 && types.all { it == java.lang.Integer.TYPE }) {
                     method.isAccessible = true
-                    method.invoke(target, true, false)
+                    method.invoke(target, bounds[0], bounds[1], bounds[2], bounds[3], radius)
                     return
                 }
             }
-            throw NoSuchMethodException("${target.javaClass.name}.$name(boolean, boolean)")
+            throw NoSuchMethodException("${target.javaClass.name}.$name(int x5)")
         }
 
         private fun methods(target: Any): List<java.lang.reflect.Method> {
