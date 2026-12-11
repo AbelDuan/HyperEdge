@@ -601,6 +601,58 @@ private fun MainSettingsContent(
                         },
                     )
                 }
+                HyperDivider()
+                HyperToggleRow(
+                    icon = HyperIcons.ScreenRotation,
+                    iconTint = Color(0xFF4C8DFF),
+                    title = stringResource(R.string.toggle_outer_override),
+                    subtitle = stringResource(R.string.toggle_outer_override_sub),
+                    checked = config.outerScreenTriggerPercent != null,
+                    enabled = config.masterEnabled,
+                    onCheckedChange = { on ->
+                        onConfigChange(
+                            if (on) {
+                                config.copy(
+                                    outerScreenTriggerPercent = config.triggerDistancePercent,
+                                    outerScreenLongSwipePercent = config.longSwipeDistancePercent,
+                                )
+                            } else {
+                                config.copy(
+                                    outerScreenTriggerPercent = null,
+                                    outerScreenLongSwipePercent = null,
+                                )
+                            },
+                        )
+                    },
+                )
+                val outerShort = config.outerScreenTriggerPercent
+                if (outerShort != null) {
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_outer_trigger),
+                        valueText = "${outerShort.roundToInt()}%",
+                        value = outerShort,
+                        defaultValue = defaultConfig.triggerDistancePercent,
+                        valueRange = 8f..45f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            onConfigChange(config.copy(outerScreenTriggerPercent = it))
+                        },
+                    )
+                }
+                val outerLong = config.outerScreenLongSwipePercent
+                if (outerShort != null && outerLong != null && config.longSwipeEnabled) {
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_outer_long_swipe),
+                        valueText = "${outerLong.roundToInt()}%",
+                        value = outerLong,
+                        defaultValue = defaultConfig.longSwipeDistancePercent,
+                        valueRange = 20f..80f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            onConfigChange(config.copy(outerScreenLongSwipePercent = it))
+                        },
+                    )
+                }
                 HyperSliderRow(
                     label = stringResource(R.string.slider_diagonal_angle),
                     valueText = "${angleDeg.roundToInt()}°",

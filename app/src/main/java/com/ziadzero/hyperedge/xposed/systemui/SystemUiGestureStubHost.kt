@@ -442,9 +442,13 @@ internal object SystemUiGestureStubHost {
      */
     private fun effectiveLandscape(res: android.content.res.Resources): Boolean {
         if (res.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return false
+        return !isLargePanel(res)
+    }
+
+    /** Inner foldable panel: short side ≥ 500dp means a tablet canvas, not a sideways phone. */
+    private fun isLargePanel(res: android.content.res.Resources): Boolean {
         val metrics = res.displayMetrics
-        val minDp = minOf(metrics.widthPixels, metrics.heightPixels) / metrics.density
-        return minDp < LARGE_PANEL_MIN_DP
+        return minOf(metrics.widthPixels, metrics.heightPixels) / metrics.density >= LARGE_PANEL_MIN_DP
     }
 
     private fun computeWindowWidthPx(
@@ -771,6 +775,7 @@ internal object SystemUiGestureStubHost {
             return when (action) {
                 MotionEvent.ACTION_DOWN -> {
                     val effectiveConfig = resolveCurrent(ConfigBridge.currentConfig).config
+                        .forPanel(innerPanel = isLargePanel(res))
                     activeStreamConfig = effectiveConfig
                     val accepted = session.onActionDown(
                         event = event,

@@ -59,6 +59,10 @@
     <string name="section_behavior">Sensitivity &amp; options</string>
     <string name="slider_trigger_distance">Swipe distance</string>
     <string name="slider_diagonal_angle">Diagonal angle</string>
+    <string name="toggle_outer_override">Separate cover-screen distances</string>
+    <string name="toggle_outer_override_sub">The cover panel is smaller and denser; give it its own swipe distances</string>
+    <string name="slider_outer_trigger">Cover swipe distance</string>
+    <string name="slider_outer_long_swipe">Cover long-swipe distance</string>
     <string name="toggle_haptic">Vibration</string>
     <string name="toggle_haptic_sub">Vibrate when gesture triggers</string>
     <string name="toggle_landscape">Disable in landscape</string>

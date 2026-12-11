@@ -214,10 +214,27 @@ data class EdgeConfig(
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
     val showActionBadge: Boolean = false,
+    /**
+     * Cover-screen distance overrides. The inner panel and the cover panel have different
+     * densities and widths, so one percentage pair cannot feel identical on both; null keeps the
+     * global value for that panel.
+     */
+    val outerScreenTriggerPercent: Float? = null,
+    val outerScreenLongSwipePercent: Float? = null,
     val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
     val rightHandle: HandleConfig = HandleConfig.defaultRight(),
     val appRules: Map<String, AppRule> = emptyMap(),
 ) {
+    /** Applies the cover-screen overrides when the gesture runs on the small panel. */
+    fun forPanel(innerPanel: Boolean): EdgeConfig {
+        if (innerPanel) return this
+        val short = outerScreenTriggerPercent ?: return this
+        return copy(
+            triggerDistancePercent = short,
+            longSwipeDistancePercent = outerScreenLongSwipePercent ?: longSwipeDistancePercent,
+        )
+    }
+
     fun handleFor(side: EdgeSide): HandleConfig = when (side) {
         EdgeSide.LEFT -> leftHandle
         EdgeSide.RIGHT -> rightHandle
@@ -270,6 +287,8 @@ data class EdgeConfig(
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
         put("showActionBadge", showActionBadge)
+        outerScreenTriggerPercent?.let { put("outerScreenTriggerPercent", it.toDouble()) }
+        outerScreenLongSwipePercent?.let { put("outerScreenLongSwipePercent", it.toDouble()) }
         put("leftHandle", leftHandle.toJsonObject())
         put("rightHandle", rightHandle.toJsonObject())
         if (appRules.isNotEmpty()) {
@@ -328,6 +347,16 @@ data class EdgeConfig(
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
                     disableInLandscape = obj.optBoolean("disableInLandscape", true),
                     showActionBadge = obj.optBoolean("showActionBadge", false),
+                    outerScreenTriggerPercent = if (obj.has("outerScreenTriggerPercent")) {
+                        obj.optDouble("outerScreenTriggerPercent").toFloat()
+                    } else {
+                        null
+                    },
+                    outerScreenLongSwipePercent = if (obj.has("outerScreenLongSwipePercent")) {
+                        obj.optDouble("outerScreenLongSwipePercent").toFloat()
+                    } else {
+                        null
+                    },
                     leftHandle = HandleConfig.fromJsonObject(
                         obj.optJSONObject("leftHandle"),
                         HandleConfig.defaultLeft(),

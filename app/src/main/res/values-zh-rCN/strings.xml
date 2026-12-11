@@ -59,6 +59,10 @@
     <string name="section_behavior">灵敏度与选项</string>
     <string name="slider_trigger_distance">触发距离</string>
     <string name="slider_diagonal_angle">斜滑角度</string>
+    <string name="toggle_outer_override">外屏单独设置距离</string>
+    <string name="toggle_outer_override_sub">外屏更小更密，同一百分比的手感与内屏不同，可单独调整</string>
+    <string name="slider_outer_trigger">外屏触发距离</string>
+    <string name="slider_outer_long_swipe">外屏长滑距离</string>
     <string name="toggle_haptic">振动</string>
     <string name="toggle_haptic_sub">手势触发时振动</string>
     <string name="toggle_landscape">横屏时禁用</string>
