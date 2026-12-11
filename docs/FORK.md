@@ -58,8 +58,28 @@ SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_req
 
 | 常量 | 当前值 | 含义 |
 | --- | --- | --- |
-| `MANAGER_CLASS` | `ub.l0` | `com.miui.dock.DockWindowManager`（R8 混淆名，逐版本可能变化） |
-| `SHOW_SIDEBAR_METHOD` | `L2` | `void showSidebar()` |
+| `SERVICE_CLASS` | `com.miui.gamebooster.service.DockWindowManagerService` | 侧边栏宿主服务（`com.miui.securitycenter.remote` 进程） |
+| `OVERLAY_BINDER_TYPE` | `SidebarOverlayBinder` | 服务里持有 `ISidebarOverlay` 实现的字段（按类型名匹配，不认混淆字段名） |
+| `PREPARE_METHOD` | `K` | `boolean canShowNewDock()`，准备侧边栏容器 |
+| `EXPAND_METHOD` | `q7` | `void showNewDockSidebar(int x, int y, int w, int h, int radius)`，展开面板 |
+
+**不要再走 `DockWindowManager.showSidebar()`（`ub.l0.L2`）**。它开头就是：
+
+```java
+if (com.miui.dock.c.e() != SIDEBAR && N0().c() != 1) return;   // 呼出方式是「侧滑手势」时直接退出
+```
+
+也就是说，只要用户把侧边栏的「呼出方式」选成侧滑手势（`toolbox_invocation_method=1`，默认值），
+`showSidebar()` 永远什么都不做——这正是第一次实现"有触感但没反应"的原因。
+桌面手势走的是 `K()` → `q7(...)`，这条路径没有该判断。
+
+面板的锚点矩形 `(x, y, w, h)` 取顺序：
+
+1. `WindowManagerGlobal.mViews` 里类名含 `DockAssistant` 的窗口（侧边条本体）的屏幕坐标与尺寸；
+2. `Settings.Secure.sidebar_bounds` 里记录的触摸区（`[{"l":0,"t":368,"r":6,"b":503}]`）；
+3. 兜底：左边缘、纵向居中、`40dp × 屏幕高 1/4`。
+
+`radius` 取 `min(w, h) / 4`，只影响展开动画的圆角。
 
 查找逻辑优先按「字段类型里存在无参 `showSidebar` 方法」识别，`MANAGER_CLASS` 只是同版本内的快速命中。
 HyperOS 大版本更新后若日志出现 `DockWindowManager field not found`，按下面步骤修：
