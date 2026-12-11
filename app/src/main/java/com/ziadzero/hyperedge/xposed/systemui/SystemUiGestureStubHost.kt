@@ -79,6 +79,7 @@ internal object SystemUiGestureStubHost {
     @Volatile private var currentForegroundPackage: String? = null
     @Volatile private var cachedGlobalConfig: EdgeConfig? = null
     @Volatile private var cachedFgKey: String? = "__unset__"
+    @Volatile private var lastTouchRawY: Float = 0f
     @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
 
     private var activeStreamConfig: EdgeConfig = EdgeConfig()
@@ -110,7 +111,7 @@ internal object SystemUiGestureStubHost {
 
             override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
-                HyperActionExecutor.execute(ctx, action, appPackage)
+                HyperActionExecutor.execute(ctx, action, appPackage, lastTouchRawY)
             }
 
             override fun onHapticReady(anchorView: View?) {
@@ -595,6 +596,7 @@ internal object SystemUiGestureStubHost {
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val action = event.actionMasked
+            if (event.rawY > 0f) lastTouchRawY = event.rawY
             val (screenW, screenH) = currentScreenSize(this)
             val res = resources
             val density = res.displayMetrics.density

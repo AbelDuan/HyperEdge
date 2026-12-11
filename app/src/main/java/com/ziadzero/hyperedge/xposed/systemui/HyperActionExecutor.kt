@@ -47,7 +47,12 @@ internal object HyperActionExecutor {
         MediaAndToolActions.unregisterTorchTracker(context)
     }
 
-    fun execute(context: Context, action: EdgeAction, appPackage: String? = null) {
+    fun execute(
+        context: Context,
+        action: EdgeAction,
+        appPackage: String? = null,
+        anchorY: Float? = null,
+    ) {
         if (action == EdgeAction.NONE) return
         EdgeLog.safeRun("Execute.${action.id}") {
             when (action) {
@@ -74,7 +79,7 @@ internal object HyperActionExecutor {
                     NavigationWindowActions.performSplitScreen(PanelController.commandQueue())
                 }
                 EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
-                    DockSidebarActions.requestSidebar(context)
+                    DockSidebarActions.requestSidebar(context, anchorY)
                 }
                 EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
