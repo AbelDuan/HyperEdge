@@ -71,6 +71,9 @@ internal object SystemUiGestureStubHost {
     private val loggedFirstTouch = AtomicBoolean(false)
     private val exclusionLock = Any()
 
+    /** Inner foldable panel is a tablet canvas, not a sideways phone. */
+    private const val LARGE_PANEL_MIN_DP = 500f
+
     @Volatile private var appContextRef: Context? = null
     @Volatile private var windowManager: WindowManager? = null
     @Volatile private var keyguardManager: KeyguardManager? = null
@@ -426,13 +429,26 @@ internal object SystemUiGestureStubHost {
         }
     }
 
+    /**
+     * A folded-out inner panel (≈608dp) is landscape by orientation but is a tablet-sized canvas,
+     * not a phone turned sideways for gaming. Treating it as "landscape" would let the default
+     * `disableInLandscape` collapse the stub to 1px, which is why gestures died on the inner screen
+     * while working on the cover screen.
+     */
+    private fun effectiveLandscape(res: android.content.res.Resources): Boolean {
+        if (res.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE) return false
+        val metrics = res.displayMetrics
+        val minDp = minOf(metrics.widthPixels, metrics.heightPixels) / metrics.density
+        return minDp < LARGE_PANEL_MIN_DP
+    }
+
     private fun computeWindowWidthPx(
         side: EdgeSide,
         config: EdgeConfig,
         res: android.content.res.Resources,
     ): Int {
         val handle = config.handleFor(side)
-        val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val isLandscape = effectiveLandscape(res)
         val active = !isGuardBlocked(config, isLandscape, side)
         if (!active) return 1
         return (handle.widthDp * res.displayMetrics.density).roundToInt().coerceAtLeast(1)
@@ -689,7 +705,7 @@ internal object SystemUiGestureStubHost {
 
                 val config = resolveCurrent(ConfigBridge.currentConfig).config
                 val res = resources
-                val isLandscape = res.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                val isLandscape = effectiveLandscape(res)
                 if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
                     touchableRegion.setEmpty()
                     return@safeRun
