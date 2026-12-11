@@ -63,6 +63,9 @@
     <string name="toggle_outer_override_sub">The cover panel is smaller and denser; give it its own swipe distances</string>
     <string name="slider_outer_trigger">Cover swipe distance</string>
     <string name="slider_outer_long_swipe">Cover long-swipe distance</string>
+    <string name="toggle_outer_size">Separate cover-screen size</string>
+    <string name="toggle_outer_size_sub">Set handle width, height and position for the cover panel</string>
+    <string name="outer_prefix">Cover · %1$s</string>
     <string name="toggle_haptic">Vibration</string>
     <string name="toggle_haptic_sub">Vibrate when gesture triggers</string>
     <string name="toggle_landscape">Disable in landscape</string>

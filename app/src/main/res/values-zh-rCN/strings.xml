@@ -63,6 +63,9 @@
     <string name="toggle_outer_override_sub">外屏更小更密，同一百分比的手感与内屏不同，可单独调整</string>
     <string name="slider_outer_trigger">外屏触发距离</string>
     <string name="slider_outer_long_swipe">外屏长滑距离</string>
+    <string name="toggle_outer_size">外屏单独尺寸</string>
+    <string name="toggle_outer_size_sub">外屏更小，手柄的宽度、高度与位置可单独设置</string>
+    <string name="outer_prefix">外屏 · %1$s</string>
     <string name="toggle_haptic">振动</string>
     <string name="toggle_haptic_sub">手势触发时振动</string>
     <string name="toggle_landscape">横屏时禁用</string>

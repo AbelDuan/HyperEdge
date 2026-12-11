@@ -221,6 +221,9 @@ data class EdgeConfig(
      */
     val outerScreenTriggerPercent: Float? = null,
     val outerScreenLongSwipePercent: Float? = null,
+    /** Cover-panel handle geometry, per side; null keeps the global handle. */
+    val outerLeftHandle: HandleConfig? = null,
+    val outerRightHandle: HandleConfig? = null,
     val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
     val rightHandle: HandleConfig = HandleConfig.defaultRight(),
     val appRules: Map<String, AppRule> = emptyMap(),
@@ -228,9 +231,11 @@ data class EdgeConfig(
     /** Applies the cover-screen overrides when the gesture runs on the small panel. */
     fun forPanel(innerPanel: Boolean): EdgeConfig {
         if (innerPanel) return this
-        val short = outerScreenTriggerPercent ?: return this
+        if (outerLeftHandle == null && outerRightHandle == null && outerScreenTriggerPercent == null) return this
         return copy(
-            triggerDistancePercent = short,
+            leftHandle = outerLeftHandle ?: leftHandle,
+            rightHandle = outerRightHandle ?: rightHandle,
+            triggerDistancePercent = outerScreenTriggerPercent ?: triggerDistancePercent,
             longSwipeDistancePercent = outerScreenLongSwipePercent ?: longSwipeDistancePercent,
         )
     }
@@ -289,6 +294,8 @@ data class EdgeConfig(
         put("showActionBadge", showActionBadge)
         outerScreenTriggerPercent?.let { put("outerScreenTriggerPercent", it.toDouble()) }
         outerScreenLongSwipePercent?.let { put("outerScreenLongSwipePercent", it.toDouble()) }
+        outerLeftHandle?.let { put("outerLeftHandle", it.toJsonObject()) }
+        outerRightHandle?.let { put("outerRightHandle", it.toJsonObject()) }
         put("leftHandle", leftHandle.toJsonObject())
         put("rightHandle", rightHandle.toJsonObject())
         if (appRules.isNotEmpty()) {
@@ -356,6 +363,12 @@ data class EdgeConfig(
                         obj.optDouble("outerScreenLongSwipePercent").toFloat()
                     } else {
                         null
+                    },
+                    outerLeftHandle = obj.optJSONObject("outerLeftHandle")?.let {
+                        HandleConfig.fromJsonObject(it, HandleConfig.defaultLeft())
+                    },
+                    outerRightHandle = obj.optJSONObject("outerRightHandle")?.let {
+                        HandleConfig.fromJsonObject(it, HandleConfig.defaultRight())
                     },
                     leftHandle = HandleConfig.fromJsonObject(
                         obj.optJSONObject("leftHandle"),

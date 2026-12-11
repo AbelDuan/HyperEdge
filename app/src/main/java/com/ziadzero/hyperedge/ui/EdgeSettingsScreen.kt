@@ -405,6 +405,15 @@ private fun MainSettingsContent(
     val defaultConfig = remember { EdgeConfig() }
     val primary = MaterialTheme.colorScheme.primary
     val activeHandle = config.handleFor(selectedSide)
+    val activeOuterHandle = if (selectedSide == EdgeSide.LEFT) config.outerLeftHandle else config.outerRightHandle
+    val updateOuterHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
+        val base = activeOuterHandle ?: activeHandle
+        val updated = transform(base)
+        onConfigChange(
+            if (selectedSide == EdgeSide.LEFT) config.copy(outerLeftHandle = updated)
+            else config.copy(outerRightHandle = updated)
+        )
+    }
     val updateActiveHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
         val updated = transform(activeHandle)
         onConfigChange(
@@ -539,6 +548,65 @@ private fun MainSettingsContent(
                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                     },
                 )
+                HyperDivider()
+                HyperToggleRow(
+                    icon = HyperIcons.ScreenRotation,
+                    iconTint = Color(0xFF4C8DFF),
+                    title = stringResource(R.string.toggle_outer_size),
+                    subtitle = stringResource(R.string.toggle_outer_size_sub),
+                    checked = activeOuterHandle != null,
+                    enabled = dimEnabled,
+                    onCheckedChange = { on ->
+                        onConfigChange(
+                            if (on) {
+                                if (selectedSide == EdgeSide.LEFT) config.copy(outerLeftHandle = activeHandle)
+                                else config.copy(outerRightHandle = activeHandle)
+                            } else {
+                                if (selectedSide == EdgeSide.LEFT) config.copy(outerLeftHandle = null)
+                                else config.copy(outerRightHandle = null)
+                            },
+                        )
+                    },
+                )
+                val outerHandle = activeOuterHandle
+                if (outerHandle != null) {
+                    HyperSliderRow(
+                        label = stringResource(R.string.outer_prefix, stringResource(R.string.slider_width)),
+                        valueText = "${outerHandle.widthDp.roundToInt()} dp",
+                        value = outerHandle.widthDp,
+                        defaultValue = defaultHandle.widthDp,
+                        valueRange = 12f..48f,
+                        enabled = dimEnabled,
+                        onValueChange = { v -> updateOuterHandle { it.copy(widthDp = v) } },
+                        onDragStateChange = {
+                            previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
+                        },
+                    )
+                    HyperSliderRow(
+                        label = stringResource(R.string.outer_prefix, stringResource(R.string.slider_height)),
+                        valueText = "${outerHandle.heightPercent.roundToInt()}%",
+                        value = outerHandle.heightPercent,
+                        defaultValue = defaultHandle.heightPercent,
+                        valueRange = 18f..90f,
+                        enabled = dimEnabled,
+                        onValueChange = { v -> updateOuterHandle { it.copy(heightPercent = v) } },
+                        onDragStateChange = {
+                            previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
+                        },
+                    )
+                    HyperSliderRow(
+                        label = stringResource(R.string.outer_prefix, stringResource(R.string.slider_position)),
+                        valueText = "${outerHandle.positionPercent.roundToInt()}%",
+                        value = outerHandle.positionPercent,
+                        defaultValue = defaultHandle.positionPercent,
+                        valueRange = 10f..90f,
+                        enabled = dimEnabled,
+                        onValueChange = { v -> updateOuterHandle { it.copy(positionPercent = v) } },
+                        onDragStateChange = {
+                            previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
+                        },
+                    )
+                }
                 HyperSliderRow(
                     label = stringResource(R.string.slider_alpha),
                     valueText = "${(activeHandle.alpha * 100).roundToInt()}%",
@@ -637,6 +705,9 @@ private fun MainSettingsContent(
                         onValueChange = {
                             onConfigChange(config.copy(outerScreenTriggerPercent = it))
                         },
+                        onDragStateChange = {
+                            previewMode = if (it) PreviewOverlayMode.SHORT_SWIPE_DISTANCE else PreviewOverlayMode.NONE
+                        },
                     )
                 }
                 val outerLong = config.outerScreenLongSwipePercent
@@ -650,6 +721,9 @@ private fun MainSettingsContent(
                         enabled = config.masterEnabled,
                         onValueChange = {
                             onConfigChange(config.copy(outerScreenLongSwipePercent = it))
+                        },
+                        onDragStateChange = {
+                            previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                         },
                     )
                 }
