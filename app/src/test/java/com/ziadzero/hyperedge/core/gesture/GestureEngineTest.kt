@@ -251,10 +251,11 @@ class GestureEngineTest {
     }
 
     @Test
-    fun ignoresOutOfYBounds_landscape_andMasterDisabled() {
+    fun ignoresOutOfXBounds_landscape_andMasterDisabled() {
         val engine = GestureEngine()
-        send(engine, ACTION_DOWN, 1270f, 150f)
-        assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 150f))
+        // The X band is the gate now; the vertical span no longer limits the hit.
+        send(engine, ACTION_DOWN, 1100f, 150f)
+        assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 900f, 150f))
 
         send(engine, ACTION_DOWN, 1270f, 1600f, landscape = true)
         assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
