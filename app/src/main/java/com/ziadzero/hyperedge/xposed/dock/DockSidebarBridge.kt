@@ -177,23 +177,28 @@ internal object DockSidebarBridge {
     }
 
     /**
-     * Anchor bar on the edge the gesture came from, using the geometry the stock launcher passes.
+     * Anchor bar on the edge the gesture came from, at the height the finger was.
+     *
+     * The stock launcher always passes its own handle slot (y = 105dp) because the native gesture
+     * starts on that handle. HyperEdge gestures can start anywhere on the edge, so the bar follows
+     * the touch: the dock manager anchors the panel on the *center* of this rectangle.
      */
     private fun anchorBounds(service: Any): IntArray {
         val context = service as? Context ?: return intArrayOf(45, 346, 52, 115)
         val metrics = context.resources.displayMetrics
         val density = metrics.density
         val screenWidth = metrics.widthPixels
-        val anchorX = Settings.Global.getInt(
-            context.contentResolver,
-            DockSidebarActions.ANCHOR_X_KEY,
-            -1,
-        )
+        val screenHeight = metrics.heightPixels
+        val resolver = context.contentResolver
+        val anchorX = Settings.Global.getInt(resolver, DockSidebarActions.ANCHOR_X_KEY, -1)
+        val anchorY = Settings.Global.getInt(resolver, DockSidebarActions.ANCHOR_KEY, -1)
         val fromLeftEdge = anchorX < 0 || anchorX < screenWidth / 2
         val margin = (ANCHOR_MARGIN_DP * density).toInt()
         val width = (ANCHOR_WIDTH_DP * density).toInt().coerceAtLeast(1)
         val height = (ANCHOR_HEIGHT_DP * density).toInt().coerceAtLeast(1)
-        val top = (ANCHOR_TOP_DP * density).toInt()
+        val fallbackCenterY = (ANCHOR_TOP_DP * density).toInt() + height / 2
+        val centerY = if (anchorY in 1 until screenHeight) anchorY else fallbackCenterY
+        val top = (centerY - height / 2).coerceIn(0, (screenHeight - height).coerceAtLeast(0))
         val x = if (fromLeftEdge) margin else (screenWidth - margin - width).coerceAtLeast(0)
         return intArrayOf(x, top, width, height)
     }
