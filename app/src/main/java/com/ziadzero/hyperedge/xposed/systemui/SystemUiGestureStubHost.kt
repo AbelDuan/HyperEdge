@@ -290,7 +290,7 @@ internal object SystemUiGestureStubHost {
      * cached portrait rectangle kept winning and gestures died on a rotated panel.
      */
     private fun displaySignature(ctx: Context): String = runCatching {
-        val dm = ctx.getSystemService(DisplayManager.javaClass) ?: return@runCatching ""
+        val dm = ctx.getSystemService(DisplayManager::class.java) ?: return@runCatching ""
         val display = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return@runCatching ""
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
