@@ -20,12 +20,15 @@ import kotlin.math.hypot
  */
 class GestureEngine {
 
+
     companion object {
         const val ACTION_DOWN = 0
         const val ACTION_UP = 1
         const val ACTION_MOVE = 2
         const val ACTION_CANCEL = 3
 
+        /** Typical phone width in dp; percentages are resolved against this, not the live panel. */
+        private const val REFERENCE_WIDTH_DP = 412f
         private const val MIN_ACTIVATE_INWARD_DX_DP = 6.5f
         private const val MIN_ACTIVATE_DIST_DP = 10f
         private const val MIN_ACTIVATE_DIAG_DX_DP = 5.5f
@@ -104,15 +107,16 @@ class GestureEngine {
     private var armed = false
 
     /**
-     * Distance references the short side so a landscape panel (foldable inner screen, or a phone
-     * turned sideways) needs the same physical swipe as portrait instead of 1.4x more.
+     * Trigger distances are percentages of a fixed reference width, so the same flick fires on a
+     * cover screen, an unfolded inner panel, portrait or landscape - instead of scaling with
+     * whatever width the current panel happens to have.
      */
-    private var referenceWidthPx = 0f
+    private var densityRef = 0f
 
     fun isTrackingOrActive(): Boolean = state == State.TRACKING || state == State.ACTIVE
 
     private fun swipeReference(): Float =
-        if (referenceWidthPx > 0f) referenceWidthPx else 1080f
+        REFERENCE_WIDTH_DP * (if (densityRef > 0f) densityRef else 3f)
 
     fun isTracking(): Boolean = state == State.TRACKING
 
@@ -177,7 +181,7 @@ class GestureEngine {
         config: EdgeConfig,
     ): GestureEvent {
         reset()
-        referenceWidthPx = minOf(screenWidthPx, screenHeightPx).toFloat()
+        densityRef = density
         if (!config.masterEnabled) return GestureEvent.None
         if (isLandscape && config.disableInLandscape) return GestureEvent.None
 
