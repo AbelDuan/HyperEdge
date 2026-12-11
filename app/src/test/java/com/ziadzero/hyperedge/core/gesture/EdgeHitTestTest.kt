@@ -38,8 +38,10 @@ class EdgeHitTestTest {
         val cfg = testConfig()
         assertFalse(EdgeHitTest.isPointInHandle(EdgeSide.LEFT, 80f, 1200f, screenW, screenH, density, cfg))
         assertFalse(EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, 1000f, 1200f, screenW, screenH, density, cfg))
-        assertFalse(EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, 1050f, 590f, screenW, screenH, density, cfg))
-        assertFalse(EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, 1050f, 1810f, screenW, screenH, density, cfg))
+        // The whole edge is grabbable; only the X band limits the hit.
+        assertTrue(EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, 1050f, 590f, screenW, screenH, density, cfg))
+        assertTrue(EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, 1050f, 1810f, screenW, screenH, density, cfg))
+        assertFalse(EdgeHitTest.isPointInHandle(EdgeSide.RIGHT, 1050f, -40f, screenW, screenH, density, cfg))
     }
 
     @Test

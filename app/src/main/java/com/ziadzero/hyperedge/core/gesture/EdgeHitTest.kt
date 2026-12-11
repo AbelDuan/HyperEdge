@@ -32,8 +32,11 @@ object EdgeHitTest {
         }
         if (!xMatch) return false
 
-        val (top, bottom) = handle.computeVerticalBoundsPx(screenHeightPx)
-        return y in top..bottom
+        // The handle rectangle is a visual anchor, not a hit gate: the whole edge is grabbable.
+        // Gating on the handle's vertical span dropped every swipe that started near the bottom
+        // or top - most visibly on a landscape panel, where the span shrank to 48% of a much
+        // shorter side while the finger still started low.
+        return y in 0f..screenHeightPx.toFloat()
     }
 
     fun isPointInActiveHandle(
