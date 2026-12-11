@@ -48,6 +48,15 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.5.1 (fork)
+
+### Fixes
+- **Foldable screens:** gestures now keep working after unfolding. `Display.DEFAULT_DISPLAY`
+  is backed by the cover screen while folded and by the inner panel once unfolded, but the edge
+  stub windows were attached once at startup, so the inner screen silently fell back to the stock
+  gestures. A `DisplayManager` listener now rebuilds the stub windows (and re-registers the
+  gesture exclusion region) on the active display whenever the panel geometry changes.
+
 ## v1.5.0 (fork)
 
 ### New Features
