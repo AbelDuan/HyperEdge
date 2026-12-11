@@ -48,6 +48,26 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.6.0 (fork)
+
+首个面向折叠屏的正式版：内屏、外屏、横屏、竖屏现在共用同一套手势判定。
+
+### Fixes — foldable panels
+- **内屏完全失效：** 展开后 `Display.DEFAULT_DISPLAY` 背后的物理屏会换，但 stub 窗口只在启动时挂一次。
+  现在每块亮屏各挂一套触摸窗，切换不再搬窗口。
+- **横屏被误判为"横屏游戏"：** 内屏是 2364×1672 的平板画布，却命中上游默认开启的 `disableInLandscape`，
+  窗口宽度被压成 1px（`mAttrs=(0,0)(1xfill)`），触摸窗等于不存在。短边 ≥500dp 现在按平板处理，
+  且窗口宽度、命中判定、触摸回调三处统一走同一个判定。
+- **旋转后触摸矩形不刷新：** MIUI 在 special-window 表里缓存每个 stub 的触摸矩形（旋转不改变物理尺寸，
+  所以旧签名不触发重建）。显示签名现在包含 rotation，旋转即重建。
+- **横屏边缘下段是盲区：** 命中判定原被手柄矩形限制（高度 48%、中心 62%），横屏只剩 636–1438px，
+  从底部起滑直接落在范围外（`accepted=false`）。手柄改为纯视觉锚点，整条边缘都可抓。
+- **各处距离不一致：** 触发距离原按当前屏宽百分比计算（内屏 134px / 外屏 93px）。
+  改为固定 412dp 参考宽，短滑与长滑的分界在四块屏上统一。
+
+### New Features
+- **简体中文界面：** 全部 189 条文案本地化（`values-zh-rCN`），随系统语言自动切换。
+
 ## v1.5.5 (fork)
 
 ### New Features

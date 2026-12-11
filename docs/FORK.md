@@ -174,3 +174,25 @@ git push origin main --tags
 `.github/workflows/upstream-check.yml` 每周一跑一次：列出上游新增提交数与前几条 commit，
 并对 `patches/0001-*.patch` 做 `git apply --check` 干跑，补丁失效会在 run summary 里告警。
 看到告警就按本文件开头的同步流程 rebase，然后重新生成补丁。
+
+## 折叠屏 / 横屏（本机实测，改动前先读）
+
+HyperEdge 手柄在折叠屏上踩过五个坑，逐个都有窗口级证据，别再靠猜：
+
+| 现象 | 证据 | 根因 | 现在的做法 |
+| --- | --- | --- | --- |
+| 展开内屏手势全废 | 只有一套 `GestureStub` 挂在启动时的 display | `DEFAULT_DISPLAY` 背后的物理屏会换 | 每块亮屏各挂一套（`attachStubsToAllDisplays`） |
+| 内屏窗口宽度 1px | `mAttrs=(0,0)(1xfill)` | 内屏横屏命中默认 `disableInLandscape` | 短边 ≥500dp 按平板处理（`effectiveLandscape`） |
+| 旋转后触摸丢失 | MIUI `MiuiSpecialWindowInfo` 仍是竖屏矩形 | 旋转不改物理尺寸，旧签名不触发重建 | 显示签名加入 `rotation` |
+| 横屏底部滑不动 | `stub received first touch ... accepted=false` | 命中被手柄矩形限制（48% 高 / 62% 中心） | 手柄只做视觉，整条边缘可抓 |
+| 内外屏距离不一致 | 内屏需 134px、外屏 93px | 触发距离 = 当前屏宽 × 百分比 | 固定 412dp 参考宽 |
+
+判定手感时先看这两行日志，能直接分清层次：
+
+```
+stub received first touch on RIGHT (accepted=false)   → 命中/守卫层
+GestureEvent.Commit / Cancel                          → 引擎的移动判定层
+```
+
+`disableInLandscape` 是上游给"手机横屏玩游戏"设计的；折叠屏内屏是平板画布，
+所以 fork 用短边阈值把它区分开（外屏横屏仍然尊重该设置）。
