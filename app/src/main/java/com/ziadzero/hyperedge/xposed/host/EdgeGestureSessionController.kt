@@ -257,6 +257,7 @@ internal class EdgeGestureSessionController(
                         effectiveOffsetPx = result.effectiveOffsetPx,
                         armed = false,
                         showBadge = config.showActionBadge,
+                        showIcon = config.showActionIcon,
                         appPackage = result.appPackage,
                         triggerDistancePx = screenW * (config.triggerDistancePercent / 100f),
                     )
@@ -284,6 +285,7 @@ internal class EdgeGestureSessionController(
                         effectiveOffsetPx = result.effectiveOffsetPx,
                         armed = result.armed,
                         showBadge = config.showActionBadge,
+                        showIcon = config.showActionIcon,
                         appPackage = result.appPackage,
                         isLongSwipe = longActive,
                         triggerDistancePx = screenW * (config.triggerDistancePercent / 100f),

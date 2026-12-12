@@ -95,6 +95,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
     private var curArrowAlpha = 0
     private var armed = false
     private var showBadge = false
+    private var showIcon = false
     private var isLongSwipe = false
 
     private var displayAngleDeg = 0f
@@ -203,6 +204,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         effectiveOffsetPx: Float,
         armed: Boolean,
         showBadge: Boolean,
+        showIcon: Boolean = false,
         appPackage: String? = null,
         isLongSwipe: Boolean = false,
         triggerDistancePx: Float = 0f,
@@ -221,6 +223,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         this.backgroundScale = if (isLongSwipe) baseScale * 1.12f else baseScale
         this.armed = armed
         this.showBadge = showBadge
+        this.showIcon = showIcon
         this.isLongSwipe = isLongSwipe
 
         val nextTargetAngle = targetAngleFor(side, direction)
@@ -422,7 +425,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
             }
         }
 
-        if (showBadge && curArrowAlpha > 12 && backgroundScale > 0.1f && action != EdgeAction.NONE) {
+        if ((showBadge || showIcon) && curArrowAlpha > 12 && backgroundScale > 0.1f && action != EdgeAction.NONE) {
             val peakX = if (isLeft) drawnWidth else w - drawnWidth
             drawActionBadge(canvas, peakX, cy, isLeft, curArrowAlpha / 255f)
         }
@@ -446,7 +449,9 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         isLeft: Boolean,
         presenceAlpha: Float,
     ) {
-        val label = shortLabel(action, appPackage)
+        val glyph = if (showIcon) actionGlyph(action) else ""
+        val name = if (showBadge) shortLabel(action, appPackage) else ""
+        val label = listOf(glyph, name).filter { it.isNotEmpty() }.joinToString(" ")
         val textW = badgeTextPaint.measureText(label)
         val padH = 12f * density
         val badgeW = textW + padH * 2f
@@ -475,6 +480,33 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         canvas.drawRoundRect(badgeRect, badgeH / 2f, badgeH / 2f, badgeBgPaint)
         val textY = badgeRect.centerY() - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f
         canvas.drawText(label, badgeRect.centerX(), textY, badgeTextPaint)
+    }
+
+    /** Compact glyph per action; drawn on the pill so the swipe shows what it will do. */
+    private fun actionGlyph(action: EdgeAction): String = when (action) {
+        EdgeAction.NONE -> ""
+        EdgeAction.BACK -> "←"
+        EdgeAction.HOME -> "⌂"
+        EdgeAction.RECENTS -> "▭"
+        EdgeAction.PREVIOUS_APP -> "⤺"
+        EdgeAction.NOTIFICATIONS -> "🔔"
+        EdgeAction.CONTROL_CENTER -> "⚙"
+        EdgeAction.FLOATING_WINDOW -> "▣"
+        EdgeAction.ONE_HANDED -> "✋"
+        EdgeAction.SPLIT_SCREEN -> "◫"
+        EdgeAction.SIDEBAR -> "◨"
+        EdgeAction.SCREEN_OFF -> "⏻"
+        EdgeAction.SCREENSHOT -> "⛶"
+        EdgeAction.LAUNCH_APP -> "▤"
+        EdgeAction.FLASHLIGHT -> "🔦"
+        EdgeAction.PLAY_PAUSE -> "⏯"
+        EdgeAction.NEXT_TRACK -> "⏭"
+        EdgeAction.PREV_TRACK -> "⏮"
+        EdgeAction.VOLUME_PANEL -> "🔊"
+        EdgeAction.RINGER_MODE -> "🔕"
+        EdgeAction.AUTO_ROTATE -> "⟳"
+        EdgeAction.ASSISTANT -> "✦"
+        EdgeAction.CIRCLE_TO_SEARCH -> "◯"
     }
 
     private fun shortLabel(action: EdgeAction, pkg: String?): String = when (action) {
