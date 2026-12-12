@@ -48,6 +48,12 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v2.0.1 (fork)
+
+- **图效与实际阈值不一致：** 手机预览与全屏叠加指示都把「百分比」按当前屏幕宽度画，
+  而引擎是按固定的 412dp 基准算实际触发距离。于是设 20% 时，图上看起来比真正需要的滑动
+  长约 1.4 倍（内屏更明显）。两处绘制现在与引擎用同一个参考宽度，预览 = 实际。
+
 ## v2.0.0 (fork)
 
 ### 模板改成独立实体
