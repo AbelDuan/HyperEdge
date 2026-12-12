@@ -371,7 +371,6 @@ fun PerAppRulesScreen(
             }
         }
     }
-}
 
     if (showTemplateSheet) {
         TemplateSheet(
