@@ -48,6 +48,14 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v2.1.0 (fork)
+
+### 滑动指示支持动作图标
+- 新增「显示动作图标」开关（与「显示动作名称」并列）。开启后，滑动时指示条上会画出该动作的
+  图形标记：返回 ←、桌面 ⌂、最近任务 ▭、通知 🔔、控制中心 ⚙、小窗 ▣、分屏 ◫、侧边栏 ◨、
+  截屏 ⛶、手电 🔦、上一首 ⏮ / 下一首 ⏭ / 播放暂停 ⏯ 等。
+- 两个开关可以同时开：图标 + 名称一起显示；也可以只开图标，得到纯图形提示。
+
 ## v2.0.2 (fork)
 
 - **外屏单独尺寸真正生效：** `addStubWindow` / `refreshStubWindow` 一直用全局手柄算窗口宽度，
