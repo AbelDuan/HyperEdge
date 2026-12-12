@@ -48,6 +48,16 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.9.3 (fork)
+
+- **谁算游戏，两边统一：** 列表原先用启动器返回的 `ApplicationInfo` 判断游戏标记，
+  而被 hook 的进程用 `getApplicationInfo()`，两者对同一包可能给出不同结果——
+  于是出现「列表显示默认，实际却按游戏模板跑」。现在两侧都读包记录。
+- **模板覆盖比较规范化：** 把手写规则与模板规则都 `sanitized()` 后再比较，作为模板来源的应用
+  不再因未规范化的字段被判成「自定义」。
+- **编辑页模式文案：** 被游戏模板接管时，第一个模式按钮显示「跟随游戏模板」，
+  并且默认就选中它，不再看起来像用户已经选过「自定义」。
+
 ## v1.9.2 (fork)
 
 - **模板来源应用也显示游戏模板：** 作为游戏模板来源的应用存的是手写规则（没有模板标记），
