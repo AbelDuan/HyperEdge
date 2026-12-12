@@ -41,7 +41,7 @@ import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.EdgeConfig
 import com.ziadzero.hyperedge.core.config.RuleTemplate
 import com.ziadzero.hyperedge.ui.components.HyperIcons
-import com.ziadzero.hyperedge.ui.components.LocalHyperColors
+import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 
 /**
  * Templates are first-class: create one, name it, configure it here, then pick it from the app
