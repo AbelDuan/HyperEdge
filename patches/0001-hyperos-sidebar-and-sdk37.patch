@@ -1,11 +1,46 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 04778c3..b0ad44c 100644
+index 04778c3..8d2a2e1 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -47,3 +47,204 @@
+@@ -47,3 +47,239 @@
  - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
  - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
  - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
++
++## v2.1.2 (fork)
++
++- **回滚「显示动作图标」：** 指示条上的图标渲染效果不稳定，按需求移除该选项及其绘制路径，
++  滑动指示恢复为纯文字徽标（「显示动作名称」保持不变）。相关配置字段、界面开关与矢量转路径
++  代码一并删除，避免留下无用分支。
++
++## v2.1.1 (fork)
++
++- **「显示动作图标」选项补上：** 2.1.0 的界面插入没有落地，设置页里看不到开关。
++- **改用模块自带矢量图标：** 不再用文字符号，而是把 `HyperIcons`（动作选择器里同一套图标）
++  的 `ImageVector` 遍历成 `Path` 后再绘制，所以指示条上的图标与选择器里的图标完全一致，
++  也不需要额外的 drawable 或图标字体。
++
++## v2.1.0 (fork)
++
++### 滑动指示支持动作图标
++- 新增「显示动作图标」开关（与「显示动作名称」并列）。开启后，滑动时指示条上会画出该动作的
++  图形标记：返回 ←、桌面 ⌂、最近任务 ▭、通知 🔔、控制中心 ⚙、小窗 ▣、分屏 ◫、侧边栏 ◨、
++  截屏 ⛶、手电 🔦、上一首 ⏮ / 下一首 ⏭ / 播放暂停 ⏯ 等。
++- 两个开关可以同时开：图标 + 名称一起显示；也可以只开图标，得到纯图形提示。
++
++## v2.0.2 (fork)
++
++- **外屏单独尺寸真正生效：** `addStubWindow` / `refreshStubWindow` 一直用全局手柄算窗口宽度，
++  外屏覆盖只影响了命中判定、没影响窗口本身，所以调「外屏 · 宽度」看着没反应。现在建窗与刷新
++  都先按面板合成配置。
++- **设置页说明当前屏幕：** 灵敏度区顶部会写明「内外屏共用」还是「只作用于内屏」，
++  并提示你在内屏还是外屏；开启外屏覆盖后，全局滑块标签追加「· 内屏」，避免误以为默认值管外屏。
++
++## v2.0.1 (fork)
++
++- **图效与实际阈值不一致：** 手机预览与全屏叠加指示都把「百分比」按当前屏幕宽度画，
++  而引擎是按固定的 412dp 基准算实际触发距离。于是设 20% 时，图上看起来比真正需要的滑动
++  长约 1.4 倍（内屏更明显）。两处绘制现在与引擎用同一个参考宽度，预览 = 实际。
 +
 +## v2.0.0 (fork)
 +
@@ -251,7 +286,7 @@ index 6b56061..f06b356 100644
     - **System UI** (`com.android.systemui`)
     - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 64b881d..450b5e4 100644
+index 64b881d..98a1a54 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -20,21 +20,28 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
@@ -260,8 +295,8 @@ index 64b881d..450b5e4 100644
  
 -val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
 -val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
-+val appVersionName = providers.gradleProperty("versionName").orElse("2.0.0").get()
-+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 200000
++val appVersionName = providers.gradleProperty("versionName").orElse("2.1.2").get()
++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 201200
  
  android {
      namespace = "com.ziadzero.hyperedge"
@@ -823,7 +858,7 @@ index 9833991..740c566 100644
                      accent = primary,
                      onClick = {
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
-index dcc0308..b07e420 100644
+index dcc0308..f6f2b18 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 +++ b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 @@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
@@ -960,7 +995,7 @@ index dcc0308..b07e420 100644
              ScreenPage.APP_RULE_EDITOR -> {
                  val target = editingAppTarget
                  if (target != null) {
-@@ -391,13 +472,14 @@ private fun MainSettingsContent(
+@@ -391,20 +472,38 @@ private fun MainSettingsContent(
      onInspectUpdate: (UpdateReleaseInfo) -> Unit,
      onDismissUpdate: (String) -> Unit,
  ) {
@@ -980,9 +1015,11 @@ index dcc0308..b07e420 100644
  
      val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
  
-@@ -405,6 +487,21 @@ private fun MainSettingsContent(
+     val defaultHandle = remember { HandleConfig() }
      val defaultConfig = remember { EdgeConfig() }
      val primary = MaterialTheme.colorScheme.primary
++    val localConfig = androidx.compose.ui.platform.LocalConfiguration.current
++    val onInnerPanel = minOf(localConfig.screenWidthDp, localConfig.screenHeightDp) >= 500
      val activeHandle = config.handleFor(selectedSide)
 +    val activeOuterHandle = if (selectedSide == EdgeSide.LEFT) config.outerLeftHandle else config.outerRightHandle
 +
@@ -1002,7 +1039,7 @@ index dcc0308..b07e420 100644
      val updateActiveHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
          val updated = transform(activeHandle)
          onConfigChange(
-@@ -478,7 +575,7 @@ private fun MainSettingsContent(
+@@ -478,7 +577,7 @@ private fun MainSettingsContent(
              )
  
              InteractivePhonePreview(
@@ -1011,7 +1048,7 @@ index dcc0308..b07e420 100644
                  selectedSide = selectedSide,
                  selectedLength = activeLength,
                  onSelectSide = { selectedSide = it },
-@@ -497,7 +594,11 @@ private fun MainSettingsContent(
+@@ -497,7 +596,11 @@ private fun MainSettingsContent(
                  icon = HyperIcons.Ruler,
                  iconTint = primary,
                  title = stringResource(R.string.section_dimensions),
@@ -1024,7 +1061,7 @@ index dcc0308..b07e420 100644
                  expanded = dimensionsExpanded,
                  onToggleExpand = { dimensionsExpanded = !dimensionsExpanded },
                  enabled = config.masterEnabled && activeHandle.enabled,
-@@ -510,7 +611,10 @@ private fun MainSettingsContent(
+@@ -510,7 +613,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultHandle.widthDp,
                      valueRange = 12f..48f,
                      enabled = dimEnabled,
@@ -1036,7 +1073,7 @@ index dcc0308..b07e420 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                      },
-@@ -522,7 +626,10 @@ private fun MainSettingsContent(
+@@ -522,7 +628,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultHandle.heightPercent,
                      valueRange = 18f..90f,
                      enabled = dimEnabled,
@@ -1048,7 +1085,7 @@ index dcc0308..b07e420 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                      },
-@@ -534,11 +641,83 @@ private fun MainSettingsContent(
+@@ -534,11 +643,83 @@ private fun MainSettingsContent(
                      defaultValue = defaultHandle.positionPercent,
                      valueRange = 10f..90f,
                      enabled = dimEnabled,
@@ -1133,7 +1170,7 @@ index dcc0308..b07e420 100644
                  HyperSliderRow(
                      label = stringResource(R.string.slider_alpha),
                      valueText = "${(activeHandle.alpha * 100).roundToInt()}%",
-@@ -547,7 +726,10 @@ private fun MainSettingsContent(
+@@ -547,7 +728,10 @@ private fun MainSettingsContent(
                      valueRange = 0f..0.75f,
                      resetTolerance = 0.01f,
                      enabled = dimEnabled,
@@ -1145,7 +1182,29 @@ index dcc0308..b07e420 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                      },
-@@ -578,7 +760,10 @@ private fun MainSettingsContent(
+@@ -571,14 +755,31 @@ private fun MainSettingsContent(
+                 onToggleExpand = { behaviorExpanded = !behaviorExpanded },
+                 enabled = config.masterEnabled,
+             ) {
++                Text(
++                    text = when {
++                        config.outerScreenTriggerPercent == null -> stringResource(R.string.panel_shared_hint)
++                        onInnerPanel -> stringResource(R.string.panel_split_hint)
++                        else -> stringResource(R.string.panel_now_outer)
++                    },
++                    style = MaterialTheme.typography.bodySmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
++                )
+                 HyperSliderRow(
+-                    label = stringResource(R.string.slider_trigger_distance),
++                    label = if (config.outerScreenTriggerPercent == null) {
++                        stringResource(R.string.slider_trigger_distance)
++                    } else {
++                        stringResource(R.string.slider_trigger_distance) + " · " + stringResource(R.string.panel_inner)
++                    },
+                     valueText = "${shortPct.roundToInt()}%",
+                     value = shortPct,
                      defaultValue = defaultConfig.triggerDistancePercent,
                      valueRange = 8f..45f,
                      enabled = config.masterEnabled,
@@ -1157,7 +1216,7 @@ index dcc0308..b07e420 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.SHORT_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                      },
-@@ -595,7 +780,71 @@ private fun MainSettingsContent(
+@@ -595,7 +796,71 @@ private fun MainSettingsContent(
                          defaultValue = defaultConfig.longSwipeDistancePercent,
                          valueRange = 20f..80f,
                          enabled = config.masterEnabled,
@@ -1230,7 +1289,7 @@ index dcc0308..b07e420 100644
                          onDragStateChange = {
                              previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                          },
-@@ -608,7 +857,10 @@ private fun MainSettingsContent(
+@@ -608,7 +873,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultConfig.diagonalAngleDeg,
                      valueRange = 15f..65f,
                      enabled = config.masterEnabled,
@@ -1242,7 +1301,15 @@ index dcc0308..b07e420 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.DIAGONAL_ANGLE else PreviewOverlayMode.NONE
                      },
-@@ -655,7 +907,7 @@ private fun MainSettingsContent(
+@@ -643,6 +911,7 @@ private fun MainSettingsContent(
+                     enabled = config.masterEnabled,
+                     onCheckedChange = { onConfigChange(config.copy(showActionBadge = it)) },
+                 )
++
+             }
+ 
+             PerAppRulesCard(
+@@ -655,7 +924,7 @@ private fun MainSettingsContent(
          }
  
          EdgePreviewOverlay(
@@ -1768,6 +1835,93 @@ index 893f32c..f586f46 100644
      val SplitScreen: ImageVector by lazy {
          filledIcon("SplitScreen", autoMirror = false) {
              path(fill = SolidColor(Color.Black)) {
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt
+index 5e15ea9..ff532eb 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt
+@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
+ import androidx.compose.runtime.getValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
++import androidx.compose.ui.platform.LocalConfiguration
+ import androidx.compose.ui.draw.alpha
+ import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.geometry.CornerRadius
+@@ -64,6 +65,9 @@ import kotlin.math.cos
+ import kotlin.math.hypot
+ import kotlin.math.sin
+ 
++/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
++private const val SWIPE_REFERENCE_DP = 412f
++
+ @Composable
+ fun InteractivePhonePreview(
+     config: EdgeConfig,
+@@ -361,6 +365,9 @@ private fun PhoneSilhouetteCanvas(
+     val frameFillBottom = if (hyper.isDark) Color(0xFF181C26) else Color(0xFFE9EEF7)
+     val bezelColor = if (hyper.isDark) Color(0xFF343640) else Color(0xFFCFD6E4)
+ 
++    // Read here: DrawScope is not a composable context.
++    val panelWidthDp = LocalConfiguration.current.screenWidthDp.toFloat().coerceAtLeast(200f)
++
+     val animatedAngle by animateFloatAsState(
+         targetValue = config.diagonalAngleDeg,
+         animationSpec = tween(100),
+@@ -483,12 +490,14 @@ private fun PhoneSilhouetteCanvas(
+                     val dirSign = if (side == EdgeSide.LEFT) 1f else -1f
+ 
+                     val rayAccent = if (selectedLength == SwipeLength.LONG) Color(0xFF7B61FF) else primary
++                    // Same physical distance the engine uses: percent x 412dp, expressed as a
++                    // fraction of this panel's width so the picture matches the real threshold.
+                     val rayLen = if (selectedLength == SwipeLength.LONG) {
+-                        val normLong = ((animatedLongTrigger - 20f) / (80f - 20f)).coerceIn(0f, 1f)
+-                        w * (0.40f + normLong * 0.30f)
++                        val longPx = SWIPE_REFERENCE_DP * (animatedLongTrigger / 100f)
++                        w * (longPx / panelWidthDp).coerceIn(0.06f, 0.94f)
+                     } else {
+-                        val normShort = ((animatedTrigger - 8f) / (45f - 8f)).coerceIn(0f, 1f)
+-                        w * (0.30f + normShort * 0.24f)
++                        val shortPx = SWIPE_REFERENCE_DP * (animatedTrigger / 100f)
++                        w * (shortPx / panelWidthDp).coerceIn(0.06f, 0.94f)
+                     }
+ 
+                     val sectorRadius = rayLen * 0.72f
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt
+index 8c9dc45..3cadb6f 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt
+@@ -56,12 +56,16 @@ import com.ziadzero.hyperedge.core.config.EdgeConfig
+ import com.ziadzero.hyperedge.core.health.ModuleHealthStatus
+ import com.ziadzero.hyperedge.core.health.ModuleScopePolicy
+ import com.ziadzero.hyperedge.core.model.EdgeSide
++
+ import com.ziadzero.hyperedge.core.update.UpdateReleaseInfo
+ import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
+ import kotlin.math.PI
+ import kotlin.math.cos
+ import kotlin.math.sin
+ 
++/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
++private const val SWIPE_REFERENCE_DP = 412f
++
+ @Composable
+ internal fun SettingsHeaderBar(
+     healthStatus: ModuleHealthStatus,
+@@ -536,9 +540,12 @@ internal fun EdgePreviewOverlay(
+ 
+             val touchW = handle.widthDp.dp.toPx()
+             val maxReach = (size.width - 16.dp.toPx()).coerceAtLeast(touchW)
+-            val shortPx = (size.width * (config.triggerDistancePercent / 100f)).coerceIn(touchW, maxReach)
++            // Thresholds are resolved against a fixed 412dp reference in the engine, so the guide
++            // must be drawn on that same reference instead of "percent of this screen's width".
++            val referenceWidthPx = SWIPE_REFERENCE_DP.dp.toPx()
++            val shortPx = (referenceWidthPx * (config.triggerDistancePercent / 100f)).coerceIn(touchW, maxReach)
+             val effectiveLongPct = maxOf(config.longSwipeDistancePercent, config.triggerDistancePercent + 6f)
+-            val longPx = (size.width * (effectiveLongPct / 100f)).coerceIn(shortPx, maxReach)
++            val longPx = (referenceWidthPx * (effectiveLongPct / 100f)).coerceIn(shortPx, maxReach)
+ 
+             fun drawAnimatedArrowGuide(
+                 totalPx: Float,
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
 index 5055651..24446dc 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
@@ -2223,7 +2377,7 @@ index 2fcab47..fa82d07 100644
                  EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
                  EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
-index 8e486e2..870f4c2 100644
+index 8e486e2..a130e02 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
 +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
 @@ -2,8 +2,10 @@ package com.ziadzero.hyperedge.xposed.systemui
@@ -2346,7 +2500,7 @@ index 8e486e2..870f4c2 100644
                  windowManager = null
                  keyguardManager = null
                  loggedFirstTouch.set(false)
-@@ -228,6 +254,133 @@ internal object SystemUiGestureStubHost {
+@@ -228,8 +254,138 @@ internal object SystemUiGestureStubHost {
          }
      }
  
@@ -2478,9 +2632,14 @@ index 8e486e2..870f4c2 100644
 +    }
 +
      private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
++        // Window width must use the same panel-specific handle the touch path uses, otherwise the
++        // cover override never reaches the actual stub width.
          val cfg = resolveCurrent(ConfigBridge.currentConfig).config
++            .forPanel(innerPanel = isLargePanel(view.resources))
          val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
-@@ -283,13 +436,30 @@ internal object SystemUiGestureStubHost {
+         val primaryResult = runCatching {
+             wm.addView(view, primaryLp)
+@@ -283,13 +439,30 @@ internal object SystemUiGestureStubHost {
          }
      }
  
@@ -2512,7 +2671,7 @@ index 8e486e2..870f4c2 100644
          val active = !isGuardBlocked(config, isLandscape, side)
          if (!active) return 1
          return (handle.widthDp * res.displayMetrics.density).roundToInt().coerceAtLeast(1)
-@@ -329,25 +499,41 @@ internal object SystemUiGestureStubHost {
+@@ -329,26 +502,43 @@ internal object SystemUiGestureStubHost {
          if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
              return cachedResolvedConfig
          }
@@ -2554,11 +2713,14 @@ index 8e486e2..870f4c2 100644
      private fun refreshStubWindow(view: EdgeStubWindowView?, config: EdgeConfig) {
          if (view == null || !view.isAttachedToWindow) return
 -        val wm = windowManager ?: return
+-        val desiredW = computeWindowWidthPx(view.side, config, view.resources)
 +        val wm = view.context.getSystemService(WindowManager::class.java) ?: return
-         val desiredW = computeWindowWidthPx(view.side, config, view.resources)
++        val panelConfig = config.forPanel(innerPanel = isLargePanel(view.resources))
++        val desiredW = computeWindowWidthPx(view.side, panelConfig, view.resources)
          val lp = view.layoutParams as? WindowManager.LayoutParams
          if (lp != null && lp.width != desiredW) {
-@@ -544,7 +730,7 @@ internal object SystemUiGestureStubHost {
+             lp.width = desiredW
+@@ -544,7 +734,7 @@ internal object SystemUiGestureStubHost {
  
                  val config = resolveCurrent(ConfigBridge.currentConfig).config
                  val res = resources
@@ -2567,7 +2729,7 @@ index 8e486e2..870f4c2 100644
                  if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
                      touchableRegion.setEmpty()
                      return@safeRun
-@@ -595,14 +781,17 @@ internal object SystemUiGestureStubHost {
+@@ -595,14 +785,17 @@ internal object SystemUiGestureStubHost {
  
          override fun onTouchEvent(event: MotionEvent): Boolean {
              val action = event.actionMasked
@@ -2599,12 +2761,19 @@ index 00fbd7d..d654d89 100644
      <string name="action_screenshot">لقطة شاشة</string>
      <string name="action_launch_app">فتح تطبيق</string>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 617fb9c..0f2ea3a 100644
+index 617fb9c..5b68a0f 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -59,6 +59,13 @@
+@@ -58,7 +58,20 @@
+ 
      <string name="section_behavior">Sensitivity &amp; options</string>
      <string name="slider_trigger_distance">Swipe distance</string>
++    <string name="panel_inner">Inner screen</string>
++    <string name="panel_outer">Cover screen</string>
++    <string name="panel_now_inner">You are on the inner screen — the sliders below set the default (inner) distances.</string>
++    <string name="panel_now_outer">You are on the cover screen — cover overrides apply only if enabled below.</string>
++    <string name="panel_shared_hint">Cover overrides are off: both screens share these values.</string>
++    <string name="panel_split_hint">Cover overrides are on: these values drive the inner screen only.</string>
      <string name="slider_diagonal_angle">Diagonal angle</string>
 +    <string name="toggle_outer_override">Separate cover-screen distances</string>
 +    <string name="toggle_outer_override_sub">The cover panel is smaller and denser; give it its own swipe distances</string>
@@ -2616,7 +2785,7 @@ index 617fb9c..0f2ea3a 100644
      <string name="toggle_haptic">Vibration</string>
      <string name="toggle_haptic_sub">Vibrate when gesture triggers</string>
      <string name="toggle_landscape">Disable in landscape</string>
-@@ -94,7 +101,7 @@
+@@ -94,7 +107,7 @@
      <string name="info_title">About</string>
      <string name="info_developer">Developer</string>
      <string name="info_github">GitHub</string>
@@ -2625,7 +2794,7 @@ index 617fb9c..0f2ea3a 100644
      <string name="info_status">LSPosed</string>
      <string name="info_host_mode">Host mode</string>
      <string name="info_host_launcher">Launcher · GestureStub</string>
-@@ -158,6 +165,7 @@
+@@ -158,6 +171,7 @@
      <string name="action_floating_window">Floating window</string>
      <string name="action_one_handed">One-handed mode</string>
      <string name="action_split_screen">Split screen</string>
@@ -2633,7 +2802,7 @@ index 617fb9c..0f2ea3a 100644
      <string name="action_screen_off">Lock screen</string>
      <string name="action_screenshot">Screenshot</string>
      <string name="action_launch_app">Open app</string>
-@@ -176,6 +184,26 @@
+@@ -176,6 +190,26 @@
      <string name="pick_app_empty">No matching apps</string>
  
      <string name="per_app_card_title">Per-app rules</string>
@@ -2660,7 +2829,7 @@ index 617fb9c..0f2ea3a 100644
      <string name="per_app_card_desc_none">Customize or disable per app</string>
      <string name="per_app_card_desc_count">%1$d configured</string>
      <string name="per_app_title">Per-app rules</string>
-@@ -191,6 +219,7 @@
+@@ -191,6 +225,7 @@
  
      <string name="per_app_mode_section">Rule mode</string>
      <string name="per_app_mode_inherit">Default</string>
@@ -2715,10 +2884,10 @@ index d8955df..2aa9367 100644
          assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
 diff --git a/docs/FORK.md b/docs/FORK.md
 new file mode 100644
-index 0000000..5f02c46
+index 0000000..d2503bb
 --- /dev/null
 +++ b/docs/FORK.md
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,261 @@
 +# HyperEdge — 我们的分支（YG）
 +
 +本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -2972,20 +3141,63 @@ index 0000000..5f02c46
 +  列表与 host 必须用同一个来源（都读 `getApplicationInfo`），否则会出现「列表显示默认、实际按游戏模板跑」。
 +- **列表状态**：游戏且被游戏规则/模板接管时显示「游戏 · <名>」；规则内容与模板一致（比较前都 `sanitized()`）
 +  也算接管——否则模板来源那个应用会一直显示「自定义」。
++
++## 已回滚的实验（别再重做）
++
++- **滑动指示上的动作图标（v2.1.0–2.1.1，v2.1.2 回滚）：** 曾把 `HyperIcons` 的 `ImageVector`
++  遍历成 `android.graphics.Path` 直接画到指示条。实际渲染效果不可控（徽标内图形异常），
++  排查需要抓滑动瞬间的截图，而 `input motionevent` 注入到不了 overlay 窗口、用户也难以在滑动中
++  截屏，定位成本过高。结论：指示条只保留文字徽标（`showActionBadge`）。
++  若要重做，别走 Path 转换，改为在 App 侧把图标渲染成 PNG 资源随包分发。
 diff --git a/patches/0001-hyperos-sidebar-and-sdk37.patch b/patches/0001-hyperos-sidebar-and-sdk37.patch
 new file mode 100644
-index 0000000..98bca74
+index 0000000..7a56164
 --- /dev/null
 +++ b/patches/0001-hyperos-sidebar-and-sdk37.patch
-@@ -0,0 +1,2971 @@
+@@ -0,0 +1,3104 @@
 +diff --git a/CHANGELOG.md b/CHANGELOG.md
-+index 04778c3..b0ad44c 100644
++index 04778c3..8d2a2e1 100644
 +--- a/CHANGELOG.md
 ++++ b/CHANGELOG.md
-+@@ -47,3 +47,204 @@
++@@ -47,3 +47,239 @@
 + - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
 + - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 + - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+++
+++## v2.1.2 (fork)
+++
+++- **回滚「显示动作图标」：** 指示条上的图标渲染效果不稳定，按需求移除该选项及其绘制路径，
+++  滑动指示恢复为纯文字徽标（「显示动作名称」保持不变）。相关配置字段、界面开关与矢量转路径
+++  代码一并删除，避免留下无用分支。
+++
+++## v2.1.1 (fork)
+++
+++- **「显示动作图标」选项补上：** 2.1.0 的界面插入没有落地，设置页里看不到开关。
+++- **改用模块自带矢量图标：** 不再用文字符号，而是把 `HyperIcons`（动作选择器里同一套图标）
+++  的 `ImageVector` 遍历成 `Path` 后再绘制，所以指示条上的图标与选择器里的图标完全一致，
+++  也不需要额外的 drawable 或图标字体。
+++
+++## v2.1.0 (fork)
+++
+++### 滑动指示支持动作图标
+++- 新增「显示动作图标」开关（与「显示动作名称」并列）。开启后，滑动时指示条上会画出该动作的
+++  图形标记：返回 ←、桌面 ⌂、最近任务 ▭、通知 🔔、控制中心 ⚙、小窗 ▣、分屏 ◫、侧边栏 ◨、
+++  截屏 ⛶、手电 🔦、上一首 ⏮ / 下一首 ⏭ / 播放暂停 ⏯ 等。
+++- 两个开关可以同时开：图标 + 名称一起显示；也可以只开图标，得到纯图形提示。
+++
+++## v2.0.2 (fork)
+++
+++- **外屏单独尺寸真正生效：** `addStubWindow` / `refreshStubWindow` 一直用全局手柄算窗口宽度，
+++  外屏覆盖只影响了命中判定、没影响窗口本身，所以调「外屏 · 宽度」看着没反应。现在建窗与刷新
+++  都先按面板合成配置。
+++- **设置页说明当前屏幕：** 灵敏度区顶部会写明「内外屏共用」还是「只作用于内屏」，
+++  并提示你在内屏还是外屏；开启外屏覆盖后，全局滑块标签追加「· 内屏」，避免误以为默认值管外屏。
+++
+++## v2.0.1 (fork)
+++
+++- **图效与实际阈值不一致：** 手机预览与全屏叠加指示都把「百分比」按当前屏幕宽度画，
+++  而引擎是按固定的 412dp 基准算实际触发距离。于是设 20% 时，图上看起来比真正需要的滑动
+++  长约 1.4 倍（内屏更明显）。两处绘制现在与引擎用同一个参考宽度，预览 = 实际。
 ++
 ++## v2.0.0 (fork)
 ++
@@ -3231,7 +3443,7 @@ index 0000000..98bca74
 +    - **System UI** (`com.android.systemui`)
 +    - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
 +diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-+index 64b881d..450b5e4 100644
++index 64b881d..98a1a54 100644
 +--- a/app/build.gradle.kts
 ++++ b/app/build.gradle.kts
 +@@ -20,21 +20,28 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
@@ -3240,8 +3452,8 @@ index 0000000..98bca74
 + 
 +-val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
 +-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
-++val appVersionName = providers.gradleProperty("versionName").orElse("2.0.0").get()
-++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 200000
+++val appVersionName = providers.gradleProperty("versionName").orElse("2.1.2").get()
+++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 201200
 + 
 + android {
 +     namespace = "com.ziadzero.hyperedge"
@@ -3803,7 +4015,7 @@ index 0000000..98bca74
 +                     accent = primary,
 +                     onClick = {
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
-+index dcc0308..b07e420 100644
++index dcc0308..f6f2b18 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 ++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 +@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
@@ -3940,7 +4152,7 @@ index 0000000..98bca74
 +             ScreenPage.APP_RULE_EDITOR -> {
 +                 val target = editingAppTarget
 +                 if (target != null) {
-+@@ -391,13 +472,14 @@ private fun MainSettingsContent(
++@@ -391,20 +472,38 @@ private fun MainSettingsContent(
 +     onInspectUpdate: (UpdateReleaseInfo) -> Unit,
 +     onDismissUpdate: (String) -> Unit,
 + ) {
@@ -3960,9 +4172,11 @@ index 0000000..98bca74
 + 
 +     val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
 + 
-+@@ -405,6 +487,21 @@ private fun MainSettingsContent(
++     val defaultHandle = remember { HandleConfig() }
 +     val defaultConfig = remember { EdgeConfig() }
 +     val primary = MaterialTheme.colorScheme.primary
+++    val localConfig = androidx.compose.ui.platform.LocalConfiguration.current
+++    val onInnerPanel = minOf(localConfig.screenWidthDp, localConfig.screenHeightDp) >= 500
 +     val activeHandle = config.handleFor(selectedSide)
 ++    val activeOuterHandle = if (selectedSide == EdgeSide.LEFT) config.outerLeftHandle else config.outerRightHandle
 ++
@@ -3982,7 +4196,7 @@ index 0000000..98bca74
 +     val updateActiveHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
 +         val updated = transform(activeHandle)
 +         onConfigChange(
-+@@ -478,7 +575,7 @@ private fun MainSettingsContent(
++@@ -478,7 +577,7 @@ private fun MainSettingsContent(
 +             )
 + 
 +             InteractivePhonePreview(
@@ -3991,7 +4205,7 @@ index 0000000..98bca74
 +                 selectedSide = selectedSide,
 +                 selectedLength = activeLength,
 +                 onSelectSide = { selectedSide = it },
-+@@ -497,7 +594,11 @@ private fun MainSettingsContent(
++@@ -497,7 +596,11 @@ private fun MainSettingsContent(
 +                 icon = HyperIcons.Ruler,
 +                 iconTint = primary,
 +                 title = stringResource(R.string.section_dimensions),
@@ -4004,7 +4218,7 @@ index 0000000..98bca74
 +                 expanded = dimensionsExpanded,
 +                 onToggleExpand = { dimensionsExpanded = !dimensionsExpanded },
 +                 enabled = config.masterEnabled && activeHandle.enabled,
-+@@ -510,7 +611,10 @@ private fun MainSettingsContent(
++@@ -510,7 +613,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultHandle.widthDp,
 +                     valueRange = 12f..48f,
 +                     enabled = dimEnabled,
@@ -4016,7 +4230,7 @@ index 0000000..98bca74
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
 +                     },
-+@@ -522,7 +626,10 @@ private fun MainSettingsContent(
++@@ -522,7 +628,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultHandle.heightPercent,
 +                     valueRange = 18f..90f,
 +                     enabled = dimEnabled,
@@ -4028,7 +4242,7 @@ index 0000000..98bca74
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
 +                     },
-+@@ -534,11 +641,83 @@ private fun MainSettingsContent(
++@@ -534,11 +643,83 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultHandle.positionPercent,
 +                     valueRange = 10f..90f,
 +                     enabled = dimEnabled,
@@ -4113,7 +4327,7 @@ index 0000000..98bca74
 +                 HyperSliderRow(
 +                     label = stringResource(R.string.slider_alpha),
 +                     valueText = "${(activeHandle.alpha * 100).roundToInt()}%",
-+@@ -547,7 +726,10 @@ private fun MainSettingsContent(
++@@ -547,7 +728,10 @@ private fun MainSettingsContent(
 +                     valueRange = 0f..0.75f,
 +                     resetTolerance = 0.01f,
 +                     enabled = dimEnabled,
@@ -4125,7 +4339,29 @@ index 0000000..98bca74
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
 +                     },
-+@@ -578,7 +760,10 @@ private fun MainSettingsContent(
++@@ -571,14 +755,31 @@ private fun MainSettingsContent(
++                 onToggleExpand = { behaviorExpanded = !behaviorExpanded },
++                 enabled = config.masterEnabled,
++             ) {
+++                Text(
+++                    text = when {
+++                        config.outerScreenTriggerPercent == null -> stringResource(R.string.panel_shared_hint)
+++                        onInnerPanel -> stringResource(R.string.panel_split_hint)
+++                        else -> stringResource(R.string.panel_now_outer)
+++                    },
+++                    style = MaterialTheme.typography.bodySmall,
+++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+++                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+++                )
++                 HyperSliderRow(
++-                    label = stringResource(R.string.slider_trigger_distance),
+++                    label = if (config.outerScreenTriggerPercent == null) {
+++                        stringResource(R.string.slider_trigger_distance)
+++                    } else {
+++                        stringResource(R.string.slider_trigger_distance) + " · " + stringResource(R.string.panel_inner)
+++                    },
++                     valueText = "${shortPct.roundToInt()}%",
++                     value = shortPct,
 +                     defaultValue = defaultConfig.triggerDistancePercent,
 +                     valueRange = 8f..45f,
 +                     enabled = config.masterEnabled,
@@ -4137,7 +4373,7 @@ index 0000000..98bca74
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.SHORT_SWIPE_DISTANCE else PreviewOverlayMode.NONE
 +                     },
-+@@ -595,7 +780,71 @@ private fun MainSettingsContent(
++@@ -595,7 +796,71 @@ private fun MainSettingsContent(
 +                         defaultValue = defaultConfig.longSwipeDistancePercent,
 +                         valueRange = 20f..80f,
 +                         enabled = config.masterEnabled,
@@ -4210,7 +4446,7 @@ index 0000000..98bca74
 +                         onDragStateChange = {
 +                             previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
 +                         },
-+@@ -608,7 +857,10 @@ private fun MainSettingsContent(
++@@ -608,7 +873,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultConfig.diagonalAngleDeg,
 +                     valueRange = 15f..65f,
 +                     enabled = config.masterEnabled,
@@ -4222,7 +4458,15 @@ index 0000000..98bca74
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.DIAGONAL_ANGLE else PreviewOverlayMode.NONE
 +                     },
-+@@ -655,7 +907,7 @@ private fun MainSettingsContent(
++@@ -643,6 +911,7 @@ private fun MainSettingsContent(
++                     enabled = config.masterEnabled,
++                     onCheckedChange = { onConfigChange(config.copy(showActionBadge = it)) },
++                 )
+++
++             }
++ 
++             PerAppRulesCard(
++@@ -655,7 +924,7 @@ private fun MainSettingsContent(
 +         }
 + 
 +         EdgePreviewOverlay(
@@ -4748,6 +4992,93 @@ index 0000000..98bca74
 +     val SplitScreen: ImageVector by lazy {
 +         filledIcon("SplitScreen", autoMirror = false) {
 +             path(fill = SolidColor(Color.Black)) {
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt
++index 5e15ea9..ff532eb 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/InteractivePhonePreview.kt
++@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
++ import androidx.compose.runtime.getValue
++ import androidx.compose.ui.Alignment
++ import androidx.compose.ui.Modifier
+++import androidx.compose.ui.platform.LocalConfiguration
++ import androidx.compose.ui.draw.alpha
++ import androidx.compose.ui.draw.clip
++ import androidx.compose.ui.geometry.CornerRadius
++@@ -64,6 +65,9 @@ import kotlin.math.cos
++ import kotlin.math.hypot
++ import kotlin.math.sin
++ 
+++/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
+++private const val SWIPE_REFERENCE_DP = 412f
+++
++ @Composable
++ fun InteractivePhonePreview(
++     config: EdgeConfig,
++@@ -361,6 +365,9 @@ private fun PhoneSilhouetteCanvas(
++     val frameFillBottom = if (hyper.isDark) Color(0xFF181C26) else Color(0xFFE9EEF7)
++     val bezelColor = if (hyper.isDark) Color(0xFF343640) else Color(0xFFCFD6E4)
++ 
+++    // Read here: DrawScope is not a composable context.
+++    val panelWidthDp = LocalConfiguration.current.screenWidthDp.toFloat().coerceAtLeast(200f)
+++
++     val animatedAngle by animateFloatAsState(
++         targetValue = config.diagonalAngleDeg,
++         animationSpec = tween(100),
++@@ -483,12 +490,14 @@ private fun PhoneSilhouetteCanvas(
++                     val dirSign = if (side == EdgeSide.LEFT) 1f else -1f
++ 
++                     val rayAccent = if (selectedLength == SwipeLength.LONG) Color(0xFF7B61FF) else primary
+++                    // Same physical distance the engine uses: percent x 412dp, expressed as a
+++                    // fraction of this panel's width so the picture matches the real threshold.
++                     val rayLen = if (selectedLength == SwipeLength.LONG) {
++-                        val normLong = ((animatedLongTrigger - 20f) / (80f - 20f)).coerceIn(0f, 1f)
++-                        w * (0.40f + normLong * 0.30f)
+++                        val longPx = SWIPE_REFERENCE_DP * (animatedLongTrigger / 100f)
+++                        w * (longPx / panelWidthDp).coerceIn(0.06f, 0.94f)
++                     } else {
++-                        val normShort = ((animatedTrigger - 8f) / (45f - 8f)).coerceIn(0f, 1f)
++-                        w * (0.30f + normShort * 0.24f)
+++                        val shortPx = SWIPE_REFERENCE_DP * (animatedTrigger / 100f)
+++                        w * (shortPx / panelWidthDp).coerceIn(0.06f, 0.94f)
++                     }
++ 
++                     val sectorRadius = rayLen * 0.72f
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt
++index 8c9dc45..3cadb6f 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/components/SettingsHeaderAndCards.kt
++@@ -56,12 +56,16 @@ import com.ziadzero.hyperedge.core.config.EdgeConfig
++ import com.ziadzero.hyperedge.core.health.ModuleHealthStatus
++ import com.ziadzero.hyperedge.core.health.ModuleScopePolicy
++ import com.ziadzero.hyperedge.core.model.EdgeSide
+++
++ import com.ziadzero.hyperedge.core.update.UpdateReleaseInfo
++ import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
++ import kotlin.math.PI
++ import kotlin.math.cos
++ import kotlin.math.sin
++ 
+++/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
+++private const val SWIPE_REFERENCE_DP = 412f
+++
++ @Composable
++ internal fun SettingsHeaderBar(
++     healthStatus: ModuleHealthStatus,
++@@ -536,9 +540,12 @@ internal fun EdgePreviewOverlay(
++ 
++             val touchW = handle.widthDp.dp.toPx()
++             val maxReach = (size.width - 16.dp.toPx()).coerceAtLeast(touchW)
++-            val shortPx = (size.width * (config.triggerDistancePercent / 100f)).coerceIn(touchW, maxReach)
+++            // Thresholds are resolved against a fixed 412dp reference in the engine, so the guide
+++            // must be drawn on that same reference instead of "percent of this screen's width".
+++            val referenceWidthPx = SWIPE_REFERENCE_DP.dp.toPx()
+++            val shortPx = (referenceWidthPx * (config.triggerDistancePercent / 100f)).coerceIn(touchW, maxReach)
++             val effectiveLongPct = maxOf(config.longSwipeDistancePercent, config.triggerDistancePercent + 6f)
++-            val longPx = (size.width * (effectiveLongPct / 100f)).coerceIn(shortPx, maxReach)
+++            val longPx = (referenceWidthPx * (effectiveLongPct / 100f)).coerceIn(shortPx, maxReach)
++ 
++             fun drawAnimatedArrowGuide(
++                 totalPx: Float,
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
 +index 5055651..24446dc 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/HyperEdgeModule.kt
@@ -5203,7 +5534,7 @@ index 0000000..98bca74
 +                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
 +                 EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
-+index 8e486e2..870f4c2 100644
++index 8e486e2..a130e02 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
 ++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
 +@@ -2,8 +2,10 @@ package com.ziadzero.hyperedge.xposed.systemui
@@ -5326,7 +5657,7 @@ index 0000000..98bca74
 +                 windowManager = null
 +                 keyguardManager = null
 +                 loggedFirstTouch.set(false)
-+@@ -228,6 +254,133 @@ internal object SystemUiGestureStubHost {
++@@ -228,8 +254,138 @@ internal object SystemUiGestureStubHost {
 +         }
 +     }
 + 
@@ -5458,9 +5789,14 @@ index 0000000..98bca74
 ++    }
 ++
 +     private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
+++        // Window width must use the same panel-specific handle the touch path uses, otherwise the
+++        // cover override never reaches the actual stub width.
 +         val cfg = resolveCurrent(ConfigBridge.currentConfig).config
+++            .forPanel(innerPanel = isLargePanel(view.resources))
 +         val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
-+@@ -283,13 +436,30 @@ internal object SystemUiGestureStubHost {
++         val primaryResult = runCatching {
++             wm.addView(view, primaryLp)
++@@ -283,13 +439,30 @@ internal object SystemUiGestureStubHost {
 +         }
 +     }
 + 
@@ -5492,7 +5828,7 @@ index 0000000..98bca74
 +         val active = !isGuardBlocked(config, isLandscape, side)
 +         if (!active) return 1
 +         return (handle.widthDp * res.displayMetrics.density).roundToInt().coerceAtLeast(1)
-+@@ -329,25 +499,41 @@ internal object SystemUiGestureStubHost {
++@@ -329,26 +502,43 @@ internal object SystemUiGestureStubHost {
 +         if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
 +             return cachedResolvedConfig
 +         }
@@ -5534,11 +5870,14 @@ index 0000000..98bca74
 +     private fun refreshStubWindow(view: EdgeStubWindowView?, config: EdgeConfig) {
 +         if (view == null || !view.isAttachedToWindow) return
 +-        val wm = windowManager ?: return
++-        val desiredW = computeWindowWidthPx(view.side, config, view.resources)
 ++        val wm = view.context.getSystemService(WindowManager::class.java) ?: return
-+         val desiredW = computeWindowWidthPx(view.side, config, view.resources)
+++        val panelConfig = config.forPanel(innerPanel = isLargePanel(view.resources))
+++        val desiredW = computeWindowWidthPx(view.side, panelConfig, view.resources)
 +         val lp = view.layoutParams as? WindowManager.LayoutParams
 +         if (lp != null && lp.width != desiredW) {
-+@@ -544,7 +730,7 @@ internal object SystemUiGestureStubHost {
++             lp.width = desiredW
++@@ -544,7 +734,7 @@ internal object SystemUiGestureStubHost {
 + 
 +                 val config = resolveCurrent(ConfigBridge.currentConfig).config
 +                 val res = resources
@@ -5547,7 +5886,7 @@ index 0000000..98bca74
 +                 if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
 +                     touchableRegion.setEmpty()
 +                     return@safeRun
-+@@ -595,14 +781,17 @@ internal object SystemUiGestureStubHost {
++@@ -595,14 +785,17 @@ internal object SystemUiGestureStubHost {
 + 
 +         override fun onTouchEvent(event: MotionEvent): Boolean {
 +             val action = event.actionMasked
@@ -5579,12 +5918,19 @@ index 0000000..98bca74
 +     <string name="action_screenshot">لقطة شاشة</string>
 +     <string name="action_launch_app">فتح تطبيق</string>
 +diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-+index 617fb9c..0f2ea3a 100644
++index 617fb9c..5b68a0f 100644
 +--- a/app/src/main/res/values/strings.xml
 ++++ b/app/src/main/res/values/strings.xml
-+@@ -59,6 +59,13 @@
++@@ -58,7 +58,20 @@
++ 
 +     <string name="section_behavior">Sensitivity &amp; options</string>
 +     <string name="slider_trigger_distance">Swipe distance</string>
+++    <string name="panel_inner">Inner screen</string>
+++    <string name="panel_outer">Cover screen</string>
+++    <string name="panel_now_inner">You are on the inner screen — the sliders below set the default (inner) distances.</string>
+++    <string name="panel_now_outer">You are on the cover screen — cover overrides apply only if enabled below.</string>
+++    <string name="panel_shared_hint">Cover overrides are off: both screens share these values.</string>
+++    <string name="panel_split_hint">Cover overrides are on: these values drive the inner screen only.</string>
 +     <string name="slider_diagonal_angle">Diagonal angle</string>
 ++    <string name="toggle_outer_override">Separate cover-screen distances</string>
 ++    <string name="toggle_outer_override_sub">The cover panel is smaller and denser; give it its own swipe distances</string>
@@ -5596,7 +5942,7 @@ index 0000000..98bca74
 +     <string name="toggle_haptic">Vibration</string>
 +     <string name="toggle_haptic_sub">Vibrate when gesture triggers</string>
 +     <string name="toggle_landscape">Disable in landscape</string>
-+@@ -94,7 +101,7 @@
++@@ -94,7 +107,7 @@
 +     <string name="info_title">About</string>
 +     <string name="info_developer">Developer</string>
 +     <string name="info_github">GitHub</string>
@@ -5605,7 +5951,7 @@ index 0000000..98bca74
 +     <string name="info_status">LSPosed</string>
 +     <string name="info_host_mode">Host mode</string>
 +     <string name="info_host_launcher">Launcher · GestureStub</string>
-+@@ -158,6 +165,7 @@
++@@ -158,6 +171,7 @@
 +     <string name="action_floating_window">Floating window</string>
 +     <string name="action_one_handed">One-handed mode</string>
 +     <string name="action_split_screen">Split screen</string>
@@ -5613,7 +5959,7 @@ index 0000000..98bca74
 +     <string name="action_screen_off">Lock screen</string>
 +     <string name="action_screenshot">Screenshot</string>
 +     <string name="action_launch_app">Open app</string>
-+@@ -176,6 +184,26 @@
++@@ -176,6 +190,26 @@
 +     <string name="pick_app_empty">No matching apps</string>
 + 
 +     <string name="per_app_card_title">Per-app rules</string>
@@ -5640,7 +5986,7 @@ index 0000000..98bca74
 +     <string name="per_app_card_desc_none">Customize or disable per app</string>
 +     <string name="per_app_card_desc_count">%1$d configured</string>
 +     <string name="per_app_title">Per-app rules</string>
-+@@ -191,6 +219,7 @@
++@@ -191,6 +225,7 @@
 + 
 +     <string name="per_app_mode_section">Rule mode</string>
 +     <string name="per_app_mode_inherit">Default</string>
@@ -5695,10 +6041,10 @@ index 0000000..98bca74
 +         assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
 +diff --git a/docs/FORK.md b/docs/FORK.md
 +new file mode 100644
-+index 0000000..5f02c46
++index 0000000..d2503bb
 +--- /dev/null
 ++++ b/docs/FORK.md
-+@@ -0,0 +1,253 @@
++@@ -0,0 +1,261 @@
 ++# HyperEdge — 我们的分支（YG）
 ++
 ++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -5912,43 +6258,7 @@ index 0000000..98bca74
 ++`forPanel(innerPanel)` 在触摸时合成：内屏（短边 ≥500dp）用全局，外屏用覆盖值。
 ++UI 的「外屏单独设置距离 / 外屏单独尺寸」两个开关负责写入与清除这些字段。
 ++
-++改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指示（`EdgePreviewOverlay`）
-++必须传合成后的配置，并且要按"最后编辑哪一组"切换，否则会出现一边动一边不动的现象。
-++
-++## 长滑与短滑的判定（v1.7.1）
-++
-++| 量 | 基准 | 说明 |
-++| --- | --- | --- |
-++| `enterPx` | `swipeReference()`（412dp × density） | 越过即进入长滑并发长滑震动 |
-++| `exitPx` | 同 `swipeReference()` | 低于它才回落成短滑；**两者必须同基准**，否则进入后任何回落都被判短滑 |
-++| 抖动容忍 | `LONG_LATCH_RETREAT_DP = 20dp` | 进入长滑后，距峰值 20dp 内的回弹保持长滑 |
-++| 反悔 | 回拉超过 20dp | 仍会降级成短滑（上游 `longSwipe_pullBackToShort_*` 用例保护这条路径） |
-++
-++改阈值时必须同时看 `GestureEngineTest` 里的 `longSwipe_*` 用例，它们固定了这三者的关系。
-++
-++## 规则模板与游戏模式（v2.0.0 起）
-++
-++模板是独立实体，不再需要"先配应用再另存"：
-++
-++```
-++EdgeConfig
-++├─ templates: List<RuleTemplate>     ← id / name / rule，可增删改
-++├─ gameRule: AppRule?                ← 游戏模式独立规则
-++├─ appRules: Map<pkg, AppRule>       ← app 上的规则（可带 templateId 标记）
-++└─ customGamePackages: Set<String>   ← 用户自定义"这是游戏"
-++```
-++
-++判定顺序（`EdgeConfigResolver`）：
-++
-++```
-++appRules[pkg]  >  gameRule（该包是游戏时）  >  游戏模板  >  全局
-++```
-++
-++要点：
-++
-++- **套用是复制**：`applyTemplate` 把模板 rule 写进应用（附 `templateId` 标记），之后改模板不会悄悄
-++  改写已套用的应用。想同步就用「用当前模板覆盖此应用」（未实现，需要时再加）。
-++- **谁算游戏**：`系统 FLAG_IS
+++改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指
 \ No newline at end of file
 diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
 new file mode 100755
