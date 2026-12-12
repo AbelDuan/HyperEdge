@@ -1,11 +1,81 @@
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 04778c3..e6adef7 100644
+index 04778c3..b0ad44c 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -47,3 +47,134 @@
+@@ -47,3 +47,204 @@
  - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
  - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
  - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
++
++## v2.0.0 (fork)
++
++### 模板改成独立实体
++- 分应用页右上角「模板」进入**模板管理页**：直接「新建模板」→ 命名 → 进入规则编辑器配置
++  （边缘开关、横屏策略、动作覆盖都在内）→ 保存。不再需要先配某个应用再另存。
++- 模板可随时再点开编辑、删除；删除只清掉应用上的模板标记，不影响应用规则。
++- 应用到应用：分应用列表长按多选 → 模板面板里点模板名，即批量套用。
++
++### 游戏模式独立成项
++- 模板管理页顶部固定一个「游戏模式」条目，点进去就是一套独立规则
++  （`EdgeConfig.gameRule`），不需要先做模板。
++- 判定顺序：应用专属规则 → 游戏模式规则 → 游戏模板 → 全局设置。
++
++## v1.9.3 (fork)
++
++- **谁算游戏，两边统一：** 列表原先用启动器返回的 `ApplicationInfo` 判断游戏标记，
++  而被 hook 的进程用 `getApplicationInfo()`，两者对同一包可能给出不同结果——
++  于是出现「列表显示默认，实际却按游戏模板跑」。现在两侧都读包记录。
++- **模板覆盖比较规范化：** 把手写规则与模板规则都 `sanitized()` 后再比较，作为模板来源的应用
++  不再因未规范化的字段被判成「自定义」。
++- **编辑页模式文案：** 被游戏模板接管时，第一个模式按钮显示「跟随游戏模板」，
++  并且默认就选中它，不再看起来像用户已经选过「自定义」。
++
++## v1.9.2 (fork)
++
++- **模板来源应用也显示游戏模板：** 作为游戏模板来源的应用存的是手写规则（没有模板标记），
++  列表里一直显示「自定义」。现在内容与游戏模板一致时也算被模板覆盖，显示「游戏 · <模板名>」。
++- **编辑页提示：** 打开被游戏模板接管的游戏，顶部会显示「当前由游戏模板「X」接管」，
++  并说明选「自定义」会覆盖模板，避免"点进去全是默认、不知道到底生效没"。
++
++## v1.9.1 (fork)
++
++- **模板可命名：** 创建模板时弹出命名框，不再统一叫「我的模板」。
++- **游戏应用显示实际规则：** 被游戏模板接管的游戏，行状态从「默认」变为
++  「游戏 · <模板名>」，一眼能看出它跑的是哪套规则；有专属规则的应用仍显示自己的状态。
++
++## v1.9.0 (fork)
++
++### 游戏模式可以有独立手势了
++- 模板面板里每个模板多了「**用作游戏规则**」开关：指定后，所有被判为游戏的应用
++  （系统标记 **或** 你手动标记）在没有专属规则时都会套用这套模板。
++- 优先级：**应用专属规则 > 游戏模板 > 全局设置**。
++- 系统游戏标记在 host 侧按包名缓存，不额外增加每帧开销。
++
++### 用法
++1. 分应用页 → 长按一个已配置的应用 → 模板面板 →「把选中的应用规则存为模板」
++2. 同一个面板里给这个模板点「用作游戏规则」
++3. 之后所有游戏都按它走；单个游戏想例外，就给它配专属规则，优先级更高
++
++## v1.8.1 (fork)
++
++- **修复：标记为游戏不生效。** 应用列表只在 `appRules` 变化时重建，而游戏标记存在
++  `customGamePackages`，因此徽章和「游戏」筛选都不会刷新。列表现在同时以它作为依赖，
++  并在渲染时解析「系统标记 或 用户标记」。
++
++## v1.8.0 (fork)
++
++### 分应用规则：模板化
++- **规则模板：** 一套规则（禁用 / 边缘开关 / 横屏策略 / 动作覆盖）可存为模板，
++  在分应用页长按进入多选，选中多个应用后一键套用。
++- **套用是复制：** 模板内容会被复制进各应用，之后改模板不会悄悄改写已套用的应用。
++- **创建方式：** 选中一个已配置的应用，即可把它的规则存成模板；模板可删除，
++  删除时只清掉应用上的模板标记，规则本身保留。
++- **长按多选：** 分应用列表支持长按进入多选，顶部显示已选数量，可一键取消。
++
++### 游戏识别：可自定义
++- 游戏判定从「只看系统 `FLAG_IS_GAME` / `CATEGORY_GAME`」改为
++  「系统标记 **或** 用户自行标记」，多选后可直接"标记为游戏"。
++- 这样启动器没打标记的游戏也能进「游戏」筛选，并被游戏规则命中。
 +
 +## v1.7.1 (fork)
 +
@@ -181,7 +251,7 @@ index 6b56061..f06b356 100644
     - **System UI** (`com.android.systemui`)
     - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 64b881d..959404b 100644
+index 64b881d..450b5e4 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -20,21 +20,28 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
@@ -190,8 +260,8 @@ index 64b881d..959404b 100644
  
 -val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
 -val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
-+val appVersionName = providers.gradleProperty("versionName").orElse("1.7.1").get()
-+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 107100
++val appVersionName = providers.gradleProperty("versionName").orElse("2.0.0").get()
++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 200000
  
  android {
      namespace = "com.ziadzero.hyperedge"
@@ -219,11 +289,91 @@ index 64b881d..959404b 100644
          buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
  
          ndk {
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt b/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt
+index 19f1d24..3b3ca2d 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt
+@@ -138,6 +138,11 @@ data class HandleActionOverrides(
+ }
+ 
+ data class AppRule(
++    /**
++     * Template this rule was applied from, if any. Purely informational: applying a template copies
++     * its content, so tweaking a template later does not silently rewrite unrelated apps.
++     */
++    val templateId: String? = null,
+     val mode: AppRuleMode = AppRuleMode.INHERIT,
+     val disableLeftEdge: Boolean = false,
+     val disableRightEdge: Boolean = false,
+@@ -184,6 +189,7 @@ data class AppRule(
+     }
+ 
+     fun toJsonObject(): JSONObject = JSONObject().apply {
++        templateId?.let { put("templateId", it) }
+         put("mode", mode.id)
+         if (mode == AppRuleMode.CUSTOM) {
+             if (disableLeftEdge) put("disableLeft", true)
+@@ -198,10 +204,12 @@ data class AppRule(
+         fun fromJsonObject(obj: JSONObject?): AppRule? {
+             if (obj == null) return null
+             val mode = AppRuleMode.fromId(obj.optString("mode", AppRuleMode.INHERIT.id))
++            val templateId = obj.optString("templateId", "").trim().takeIf { it.isNotEmpty() }
+             val rule = when (mode) {
+-                AppRuleMode.INHERIT -> AppRule(mode = AppRuleMode.INHERIT)
+-                AppRuleMode.DISABLE -> AppRule(mode = AppRuleMode.DISABLE)
++                AppRuleMode.INHERIT -> AppRule(mode = AppRuleMode.INHERIT, templateId = templateId)
++                AppRuleMode.DISABLE -> AppRule(mode = AppRuleMode.DISABLE, templateId = templateId)
+                 AppRuleMode.CUSTOM -> AppRule(
++                    templateId = templateId,
+                     mode = AppRuleMode.CUSTOM,
+                     disableLeftEdge = obj.optBoolean("disableLeft", false),
+                     disableRightEdge = obj.optBoolean("disableRight", false),
+@@ -218,3 +226,32 @@ data class AppRule(
+         }
+     }
+ }
++
++/** Reusable per-app rule template: create once, apply to many packages. */
++data class RuleTemplate(
++    val id: String,
++    val name: String,
++    val rule: AppRule,
++) {
++    fun sanitized(): RuleTemplate = copy(
++        id = id.trim(),
++        name = name.trim().take(40).ifEmpty { "Template" },
++        rule = rule.sanitized(),
++    )
++
++    fun toJsonObject(): JSONObject = JSONObject().apply {
++        put("id", id)
++        put("name", name)
++        put("rule", rule.toJsonObject())
++    }
++
++    companion object {
++        fun fromJsonObject(obj: JSONObject?): RuleTemplate? {
++            if (obj == null) return null
++            val id = obj.optString("id", "").trim().ifEmpty { return null }
++            val name = obj.optString("name", "").trim().ifEmpty { id }
++            val rule = AppRule.fromJsonObject(obj.optJSONObject("rule")) ?: return null
++            return RuleTemplate(id = id, name = name, rule = rule).sanitized()
++        }
++    }
++}
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt
-index 64152f0..e1a9628 100644
+index 64152f0..a77a7ff 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt
 +++ b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt
-@@ -214,10 +214,32 @@ data class EdgeConfig(
+@@ -4,6 +4,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
+ import com.ziadzero.hyperedge.core.model.EdgeSide
+ import com.ziadzero.hyperedge.core.model.GestureDirection
+ import com.ziadzero.hyperedge.core.model.SwipeLength
++import org.json.JSONArray
+ import org.json.JSONObject
+ 
+ object EdgePrefs {
+@@ -214,10 +215,40 @@ data class EdgeConfig(
      val hapticEnabled: Boolean = true,
      val disableInLandscape: Boolean = true,
      val showActionBadge: Boolean = false,
@@ -240,6 +390,14 @@ index 64152f0..e1a9628 100644
      val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
      val rightHandle: HandleConfig = HandleConfig.defaultRight(),
      val appRules: Map<String, AppRule> = emptyMap(),
++    /** Reusable rule templates; applying one copies its content into the selected apps. */
++    val templates: List<RuleTemplate> = emptyList(),
++    /** Packages the user marked as games on top of the system's own game flags. */
++    val customGamePackages: Set<String> = emptySet(),
++    /** Rule template applied to game packages that have no explicit rule of their own. */
++    val gameTemplateId: String? = null,
++    /** Standalone game-mode rule; takes precedence over [gameTemplateId] for game packages. */
++    val gameRule: AppRule? = null,
  ) {
 +    /** Applies the cover-screen overrides when the gesture runs on the small panel. */
 +    fun forPanel(innerPanel: Boolean): EdgeConfig {
@@ -256,7 +414,62 @@ index 64152f0..e1a9628 100644
      fun handleFor(side: EdgeSide): HandleConfig = when (side) {
          EdgeSide.LEFT -> leftHandle
          EdgeSide.RIGHT -> rightHandle
-@@ -257,6 +279,10 @@ data class EdgeConfig(
+@@ -228,6 +259,54 @@ data class EdgeConfig(
+         return appRules[pkg]
+     }
+ 
++    fun templateById(id: String?): RuleTemplate? =
++        id?.let { tid -> templates.firstOrNull { it.id == tid } }
++
++    /** Copies a template's rule into every selected package, tagging which template was used. */
++    fun applyTemplate(templateId: String, packages: Collection<String>): EdgeConfig {
++        val template = templateById(templateId) ?: return this
++        val next = LinkedHashMap(appRules)
++        for (raw in packages) {
++            val pkg = raw.trim()
++            if (pkg.isEmpty()) continue
++            next[pkg] = template.rule.copy(templateId = template.id)
++        }
++        return copy(appRules = next)
++    }
++
++    fun saveTemplate(name: String, rule: AppRule): Pair<EdgeConfig, String> {
++        val id = "t" + System.currentTimeMillis().toString(36)
++        val template = RuleTemplate(id = id, name = name, rule = rule.copy(templateId = null)).sanitized()
++        return copy(templates = templates + template) to id
++    }
++
++    fun withTemplateRule(templateId: String, rule: AppRule): EdgeConfig = copy(
++        templates = templates.map { if (it.id == templateId) it.copy(rule = rule) else it },
++    )
++
++    fun updateTemplate(templateId: String, name: String, rule: AppRule): EdgeConfig = copy(
++        templates = templates.map {
++            if (it.id == templateId) it.copy(name = name.trim().take(40).ifEmpty { it.name }, rule = rule) else it
++        },
++    )
++
++    fun deleteTemplate(templateId: String): EdgeConfig = copy(
++        templates = templates.filterNot { it.id == templateId },
++        appRules = appRules.mapValues { (_, r) -> if (r.templateId == templateId) r.copy(templateId = null) else r },
++    )
++
++    /** System game flag plus the user's own markings. */
++    fun isGamePackage(pkg: String, systemIsGame: Boolean): Boolean =
++        systemIsGame || customGamePackages.contains(pkg)
++
++    fun setCustomGamePackage(pkg: String, game: Boolean): EdgeConfig {
++        val p = pkg.trim()
++        if (p.isEmpty()) return this
++        val next = HashSet(customGamePackages)
++        if (game) next.add(p) else next.remove(p)
++        return copy(customGamePackages = next)
++    }
++
+     fun withAppRule(packageName: String, rule: AppRule?): EdgeConfig {
+         val pkg = packageName.trim()
+         if (pkg.isEmpty()) return this
+@@ -257,7 +336,13 @@ data class EdgeConfig(
              diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
              leftHandle = leftHandle.sanitized(),
              rightHandle = rightHandle.sanitized(),
@@ -265,9 +478,12 @@ index 64152f0..e1a9628 100644
 +            outerLeftHandle = outerLeftHandle?.sanitized(),
 +            outerRightHandle = outerRightHandle?.sanitized(),
              appRules = cleanRules,
++            templates = templates.mapNotNull { it.sanitized().takeIf { t -> t.id.isNotEmpty() } },
++            customGamePackages = customGamePackages.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet(),
          )
      }
-@@ -270,6 +296,10 @@ data class EdgeConfig(
+ 
+@@ -270,8 +355,24 @@ data class EdgeConfig(
          put("hapticEnabled", hapticEnabled)
          put("disableInLandscape", disableInLandscape)
          put("showActionBadge", showActionBadge)
@@ -277,8 +493,47 @@ index 64152f0..e1a9628 100644
 +        outerRightHandle?.let { put("outerRightHandle", it.toJsonObject()) }
          put("leftHandle", leftHandle.toJsonObject())
          put("rightHandle", rightHandle.toJsonObject())
++        if (templates.isNotEmpty()) {
++            val arr = JSONArray()
++            for (t in templates) arr.put(t.toJsonObject())
++            put("templates", arr)
++        }
++        gameTemplateId?.let { put("gameTemplateId", it) }
++        gameRule?.let { put("gameRule", it.toJsonObject()) }
++        if (customGamePackages.isNotEmpty()) {
++            val arr = JSONArray()
++            for (pkg in customGamePackages) arr.put(pkg)
++            put("customGames", arr)
++        }
          if (appRules.isNotEmpty()) {
-@@ -328,6 +358,22 @@ data class EdgeConfig(
+             val rulesObj = JSONObject()
+             for ((pkg, rule) in appRules) {
+@@ -289,6 +390,24 @@ data class EdgeConfig(
+     companion object {
+         private const val LEGACY_REFERENCE_WIDTH_DP = 394.0
+ 
++        private fun parseTemplates(arr: JSONArray?): List<RuleTemplate> {
++            if (arr == null) return emptyList()
++            val out = ArrayList<RuleTemplate>(arr.length())
++            for (i in 0 until arr.length()) {
++                RuleTemplate.fromJsonObject(arr.optJSONObject(i))?.let(out::add)
++            }
++            return out
++        }
++
++        private fun parseStringSet(arr: JSONArray?): Set<String> {
++            if (arr == null) return emptySet()
++            val out = LinkedHashSet<String>(arr.length())
++            for (i in 0 until arr.length()) {
++                arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let(out::add)
++            }
++            return out
++        }
++
+         fun fromJson(raw: String?): EdgeConfig {
+             if (raw.isNullOrBlank()) return EdgeConfig()
+             return runCatching {
+@@ -328,6 +447,22 @@ data class EdgeConfig(
                      hapticEnabled = obj.optBoolean("hapticEnabled", true),
                      disableInLandscape = obj.optBoolean("disableInLandscape", true),
                      showActionBadge = obj.optBoolean("showActionBadge", false),
@@ -301,6 +556,54 @@ index 64152f0..e1a9628 100644
                      leftHandle = HandleConfig.fromJsonObject(
                          obj.optJSONObject("leftHandle"),
                          HandleConfig.defaultLeft(),
+@@ -337,6 +472,10 @@ data class EdgeConfig(
+                         HandleConfig.defaultRight(),
+                     ),
+                     appRules = parsedRules,
++                    templates = parseTemplates(obj.optJSONArray("templates")),
++                    customGamePackages = parseStringSet(obj.optJSONArray("customGames")),
++                    gameTemplateId = obj.optString("gameTemplateId", "").trim().takeIf { it.isNotEmpty() },
++                    gameRule = AppRule.fromJsonObject(obj.optJSONObject("gameRule")),
+                 ).sanitized()
+             }.getOrElse { EdgeConfig() }
+         }
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt
+index f75dd42..2f68474 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt
+@@ -16,16 +16,24 @@ data class ResolvedEdgeConfig(
+  */
+ object EdgeConfigResolver {
+ 
+-    fun resolve(globalConfig: EdgeConfig, foregroundPackage: String?): ResolvedEdgeConfig {
+-        if (globalConfig.appRules.isEmpty() || foregroundPackage.isNullOrBlank()) {
+-            return ResolvedEdgeConfig(
+-                config = globalConfig,
+-                isAppDisabled = false,
+-                matchedPackage = null,
+-            )
++    fun resolve(
++        globalConfig: EdgeConfig,
++        foregroundPackage: String?,
++        systemIsGame: Boolean = false,
++    ): ResolvedEdgeConfig {
++        if (foregroundPackage.isNullOrBlank()) {
++            return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)
+         }
+ 
+-        val rule = globalConfig.appRules[foregroundPackage]
++        // Explicit per-app rule wins; games fall back to the game template when one is chosen.
++        val explicit = globalConfig.appRules[foregroundPackage]
++        val rule = explicit ?: run {
++            if (!globalConfig.isGamePackage(foregroundPackage, systemIsGame)) return@run null
++            globalConfig.gameRule ?: globalConfig.templateById(globalConfig.gameTemplateId)?.rule
++        }
++        if (rule == null && explicit == null && globalConfig.appRules.isEmpty()) {
++            return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)
++        }
+         if (rule == null || rule.mode == AppRuleMode.INHERIT) {
+             return ResolvedEdgeConfig(
+                 config = globalConfig,
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/gesture/EdgeHitTest.kt b/app/src/main/java/com/ziadzero/hyperedge/core/gesture/EdgeHitTest.kt
 index 0c54d2a..47a9af7 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/core/gesture/EdgeHitTest.kt
@@ -453,8 +756,74 @@ index 6654ca6..9d169fc 100644
      SCREEN_OFF("screen_off"),
      SCREENSHOT("screenshot"),
      LAUNCH_APP("launch_app"),
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
+index 9833991..740c566 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
+@@ -79,7 +79,15 @@ fun AppRuleEditorScreen(
+     val storedRule = globalConfig.ruleFor(target.packageName) ?: AppRule(mode = AppRuleMode.INHERIT)
+ 
+     // Keep CUSTOM tab selected locally even before the first override is chosen.
+-    var activeMode by remember(target.packageName) { mutableStateOf(storedRule.mode) }
++    val gameTemplate = if (target.isGame) globalConfig.templateById(globalConfig.gameTemplateId) else null
++    val gameTemplateDrives = gameTemplate != null &&
++        (storedRule.mode == AppRuleMode.INHERIT ||
++            storedRule.copy(templateId = null).sanitized() == gameTemplate.rule.copy(templateId = null).sanitized())
++    // A template-driven game opens on "follow the template" instead of looking like the user had
++    // already picked Custom.
++    var activeMode by remember(target.packageName, gameTemplateDrives) {
++        mutableStateOf(if (gameTemplateDrives) AppRuleMode.INHERIT else storedRule.mode)
++    }
+     val workingRule = if (activeMode == AppRuleMode.CUSTOM && storedRule.mode != AppRuleMode.CUSTOM) {
+         AppRule(mode = AppRuleMode.CUSTOM)
+     } else {
+@@ -180,6 +188,31 @@ fun AppRuleEditorScreen(
+             }
+         }
+ 
++        if (gameTemplateDrives) {
++            Surface(
++                shape = RoundedCornerShape(16.dp),
++                color = primary.copy(alpha = if (hyper.isDark) 0.16f else 0.09f),
++                border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
++                modifier = Modifier.fillMaxWidth(),
++            ) {
++                Column(
++                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
++                    verticalArrangement = Arrangement.spacedBy(6.dp),
++                ) {
++                    Text(
++                        text = stringResource(R.string.per_app_game_template_active, gameTemplate!!.name),
++                        style = MaterialTheme.typography.bodyMedium,
++                        color = primary,
++                    )
++                    Text(
++                        text = stringResource(R.string.per_app_game_template_hint),
++                        style = MaterialTheme.typography.bodySmall,
++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    )
++                }
++            }
++        }
++
+         HyperSection(title = stringResource(R.string.per_app_mode_section)) {
+             Row(
+                 modifier = Modifier
+@@ -188,7 +221,11 @@ fun AppRuleEditorScreen(
+                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+             ) {
+                 ModeOptionPill(
+-                    label = stringResource(R.string.per_app_mode_inherit),
++                    label = if (gameTemplateDrives) {
++                        stringResource(R.string.per_app_mode_game_template)
++                    } else {
++                        stringResource(R.string.per_app_mode_inherit)
++                    },
+                     selected = activeMode == AppRuleMode.INHERIT,
+                     accent = primary,
+                     onClick = {
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
-index dcc0308..69f9ad8 100644
+index dcc0308..b07e420 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 +++ b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 @@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
@@ -465,7 +834,26 @@ index dcc0308..69f9ad8 100644
  import androidx.compose.runtime.setValue
  import androidx.compose.ui.Modifier
  import androidx.compose.ui.graphics.Color
-@@ -101,11 +102,11 @@ fun EdgeSettingsScreen(
+@@ -70,12 +71,18 @@ import com.ziadzero.hyperedge.ui.components.SettingsHeaderBar
+ import com.ziadzero.hyperedge.ui.components.UpdateAvailableBanner
+ import kotlin.math.roundToInt
+ 
++private const val TEMPLATE_PSEUDO_PREFIX = "__tpl__"
++private const val GAME_PSEUDO_PACKAGE = "__game_mode__"
++
+ private enum class ScreenPage {
+     MAIN,
+     INFO,
+     DIAGNOSTICS,
+     PER_APP_RULES,
+     APP_RULE_EDITOR,
++    TEMPLATE_LIST,
++    TEMPLATE_EDITOR,
++    GAME_MODE_EDITOR,
+ }
+ 
+ @Composable
+@@ -101,16 +108,20 @@ fun EdgeSettingsScreen(
      onToggleAutoUpdate: (Boolean) -> Unit,
      onToggleBetaUpdates: (Boolean) -> Unit,
  ) {
@@ -475,12 +863,104 @@ index dcc0308..69f9ad8 100644
      var editingAppTarget by remember { mutableStateOf<AppRuleTarget?>(null) }
 -    var showRestartDialog by remember { mutableStateOf(false) }
 -    var showResetDialog by remember { mutableStateOf(false) }
++    var editingTemplateId by remember { mutableStateOf<String?>(null) }
 +    var showRestartDialog by rememberSaveable { mutableStateOf(false) }
 +    var showResetDialog by rememberSaveable { mutableStateOf(false) }
      var inspectingUpdate by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
  
      BackHandler(enabled = currentPage != ScreenPage.MAIN) {
-@@ -391,13 +392,14 @@ private fun MainSettingsContent(
+         currentPage = when (currentPage) {
+             ScreenPage.APP_RULE_EDITOR -> ScreenPage.PER_APP_RULES
++            ScreenPage.TEMPLATE_EDITOR -> ScreenPage.TEMPLATE_LIST
++            ScreenPage.GAME_MODE_EDITOR -> ScreenPage.TEMPLATE_LIST
++            ScreenPage.TEMPLATE_LIST -> ScreenPage.PER_APP_RULES
+             ScreenPage.PER_APP_RULES -> ScreenPage.MAIN
+             ScreenPage.DIAGNOSTICS -> diagnosticsReturnTo
+             ScreenPage.INFO -> ScreenPage.MAIN
+@@ -184,12 +195,82 @@ fun EdgeSettingsScreen(
+             ScreenPage.PER_APP_RULES -> PerAppRulesScreen(
+                 config = config,
+                 onBack = { currentPage = ScreenPage.MAIN },
++                onConfigChange = onConfigChange,
++                onOpenTemplates = { currentPage = ScreenPage.TEMPLATE_LIST },
+                 onSelectApp = { target ->
+                     editingAppTarget = target
+                     currentPage = ScreenPage.APP_RULE_EDITOR
+                 },
+             )
+ 
++            ScreenPage.TEMPLATE_LIST -> TemplateListScreen(
++                config = config,
++                onBack = { currentPage = ScreenPage.PER_APP_RULES },
++                onConfigChange = onConfigChange,
++                onEditTemplate = { id ->
++                    editingTemplateId = id
++                    currentPage = ScreenPage.TEMPLATE_EDITOR
++                },
++                onEditGameMode = { currentPage = ScreenPage.GAME_MODE_EDITOR },
++            )
++
++            ScreenPage.TEMPLATE_EDITOR -> {
++                val template = config.templateById(editingTemplateId)
++                if (template != null) {
++                    AppRuleEditorScreen(
++                        target = AppRuleTarget(
++                            packageName = TEMPLATE_PSEUDO_PREFIX + template.id,
++                            label = template.name,
++                            icon = null,
++                            isGame = false,
++                        ),
++                        globalConfig = config.copy(
++                            appRules = config.appRules + (TEMPLATE_PSEUDO_PREFIX + template.id to template.rule),
++                        ),
++                        onUpdateRule = { newRule ->
++                            onConfigChange(
++                                config.withTemplateRule(
++                                    template.id,
++                                    newRule ?: com.ziadzero.hyperedge.core.config.AppRule(
++                                        mode = com.ziadzero.hyperedge.core.config.AppRuleMode.INHERIT,
++                                    ),
++                                ),
++                            )
++                        },
++                        onBack = { currentPage = ScreenPage.TEMPLATE_LIST },
++                    )
++                } else {
++                    currentPage = ScreenPage.TEMPLATE_LIST
++                }
++            }
++
++            ScreenPage.GAME_MODE_EDITOR -> AppRuleEditorScreen(
++                target = AppRuleTarget(
++                    packageName = GAME_PSEUDO_PACKAGE,
++                    label = stringResource(R.string.template_game_mode),
++                    icon = null,
++                    isGame = false,
++                ),
++                globalConfig = config.copy(
++                    appRules = config.appRules + (
++                        GAME_PSEUDO_PACKAGE to (config.gameRule
++                            ?: com.ziadzero.hyperedge.core.config.AppRule(
++                                mode = com.ziadzero.hyperedge.core.config.AppRuleMode.CUSTOM,
++                            ))
++                        ),
++                ),
++                onUpdateRule = { newRule ->
++                    onConfigChange(
++                        config.copy(
++                            gameRule = newRule ?: com.ziadzero.hyperedge.core.config.AppRule(
++                                mode = com.ziadzero.hyperedge.core.config.AppRuleMode.INHERIT,
++                            ),
++                        ),
++                    )
++                },
++                onBack = { currentPage = ScreenPage.TEMPLATE_LIST },
++            )
++
+             ScreenPage.APP_RULE_EDITOR -> {
+                 val target = editingAppTarget
+                 if (target != null) {
+@@ -391,13 +472,14 @@ private fun MainSettingsContent(
      onInspectUpdate: (UpdateReleaseInfo) -> Unit,
      onDismissUpdate: (String) -> Unit,
  ) {
@@ -500,7 +980,7 @@ index dcc0308..69f9ad8 100644
  
      val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
  
-@@ -405,6 +407,21 @@ private fun MainSettingsContent(
+@@ -405,6 +487,21 @@ private fun MainSettingsContent(
      val defaultConfig = remember { EdgeConfig() }
      val primary = MaterialTheme.colorScheme.primary
      val activeHandle = config.handleFor(selectedSide)
@@ -522,7 +1002,7 @@ index dcc0308..69f9ad8 100644
      val updateActiveHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
          val updated = transform(activeHandle)
          onConfigChange(
-@@ -478,7 +495,7 @@ private fun MainSettingsContent(
+@@ -478,7 +575,7 @@ private fun MainSettingsContent(
              )
  
              InteractivePhonePreview(
@@ -531,7 +1011,7 @@ index dcc0308..69f9ad8 100644
                  selectedSide = selectedSide,
                  selectedLength = activeLength,
                  onSelectSide = { selectedSide = it },
-@@ -497,7 +514,11 @@ private fun MainSettingsContent(
+@@ -497,7 +594,11 @@ private fun MainSettingsContent(
                  icon = HyperIcons.Ruler,
                  iconTint = primary,
                  title = stringResource(R.string.section_dimensions),
@@ -544,7 +1024,7 @@ index dcc0308..69f9ad8 100644
                  expanded = dimensionsExpanded,
                  onToggleExpand = { dimensionsExpanded = !dimensionsExpanded },
                  enabled = config.masterEnabled && activeHandle.enabled,
-@@ -510,7 +531,10 @@ private fun MainSettingsContent(
+@@ -510,7 +611,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultHandle.widthDp,
                      valueRange = 12f..48f,
                      enabled = dimEnabled,
@@ -556,7 +1036,7 @@ index dcc0308..69f9ad8 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                      },
-@@ -522,7 +546,10 @@ private fun MainSettingsContent(
+@@ -522,7 +626,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultHandle.heightPercent,
                      valueRange = 18f..90f,
                      enabled = dimEnabled,
@@ -568,7 +1048,7 @@ index dcc0308..69f9ad8 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                      },
-@@ -534,11 +561,83 @@ private fun MainSettingsContent(
+@@ -534,11 +641,83 @@ private fun MainSettingsContent(
                      defaultValue = defaultHandle.positionPercent,
                      valueRange = 10f..90f,
                      enabled = dimEnabled,
@@ -653,7 +1133,7 @@ index dcc0308..69f9ad8 100644
                  HyperSliderRow(
                      label = stringResource(R.string.slider_alpha),
                      valueText = "${(activeHandle.alpha * 100).roundToInt()}%",
-@@ -547,7 +646,10 @@ private fun MainSettingsContent(
+@@ -547,7 +726,10 @@ private fun MainSettingsContent(
                      valueRange = 0f..0.75f,
                      resetTolerance = 0.01f,
                      enabled = dimEnabled,
@@ -665,7 +1145,7 @@ index dcc0308..69f9ad8 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
                      },
-@@ -578,7 +680,10 @@ private fun MainSettingsContent(
+@@ -578,7 +760,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultConfig.triggerDistancePercent,
                      valueRange = 8f..45f,
                      enabled = config.masterEnabled,
@@ -677,7 +1157,7 @@ index dcc0308..69f9ad8 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.SHORT_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                      },
-@@ -595,7 +700,71 @@ private fun MainSettingsContent(
+@@ -595,7 +780,71 @@ private fun MainSettingsContent(
                          defaultValue = defaultConfig.longSwipeDistancePercent,
                          valueRange = 20f..80f,
                          enabled = config.masterEnabled,
@@ -750,7 +1230,7 @@ index dcc0308..69f9ad8 100644
                          onDragStateChange = {
                              previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
                          },
-@@ -608,7 +777,10 @@ private fun MainSettingsContent(
+@@ -608,7 +857,10 @@ private fun MainSettingsContent(
                      defaultValue = defaultConfig.diagonalAngleDeg,
                      valueRange = 15f..65f,
                      enabled = config.masterEnabled,
@@ -762,7 +1242,7 @@ index dcc0308..69f9ad8 100644
                      onDragStateChange = {
                          previewMode = if (it) PreviewOverlayMode.DIAGONAL_ANGLE else PreviewOverlayMode.NONE
                      },
-@@ -655,7 +827,7 @@ private fun MainSettingsContent(
+@@ -655,7 +907,7 @@ private fun MainSettingsContent(
          }
  
          EdgePreviewOverlay(
@@ -771,6 +1251,442 @@ index dcc0308..69f9ad8 100644
              highlightedSide = selectedSide,
              mode = previewMode,
              modifier = Modifier.fillMaxSize(),
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
+index 7d95eb4..55c91cc 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
+@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
+ import androidx.compose.foundation.Image
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
++import androidx.compose.foundation.combinedClickable
+ import androidx.compose.foundation.layout.Arrangement
+ import androidx.compose.foundation.layout.Box
+ import androidx.compose.foundation.layout.Column
+@@ -28,8 +29,10 @@ import androidx.compose.foundation.text.BasicTextField
+ import androidx.compose.material3.CircularProgressIndicator
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.AlertDialog
+ import androidx.compose.material3.Surface
+ import androidx.compose.material3.Text
++import androidx.compose.material3.TextButton
+ import androidx.compose.runtime.Composable
+ import androidx.compose.runtime.LaunchedEffect
+ import androidx.compose.runtime.getValue
+@@ -53,6 +56,7 @@ import com.ziadzero.hyperedge.R
+ import com.ziadzero.hyperedge.core.config.AppRule
+ import com.ziadzero.hyperedge.core.config.AppRuleMode
+ import com.ziadzero.hyperedge.core.config.EdgeConfig
++import com.ziadzero.hyperedge.core.config.RuleTemplate
+ import com.ziadzero.hyperedge.core.config.EdgePrefs
+ import com.ziadzero.hyperedge.ui.components.HyperIconBadge
+ import com.ziadzero.hyperedge.ui.components.HyperIcons
+@@ -78,6 +82,8 @@ fun PerAppRulesScreen(
+     config: EdgeConfig,
+     onBack: () -> Unit,
+     onSelectApp: (AppRuleTarget) -> Unit,
++    onConfigChange: (EdgeConfig) -> Unit = {},
++    onOpenTemplates: () -> Unit = {},
+ ) {
+     val context = LocalContext.current
+     val hyper = LocalHyperColors.current
+@@ -85,6 +91,10 @@ fun PerAppRulesScreen(
+ 
+     var query by remember { mutableStateOf("") }
+     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
++    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
++    var showTemplateSheet by remember { mutableStateOf(false) }
++    var namingTemplate by remember { mutableStateOf(false) }
++    var templateNameInput by remember { mutableStateOf("") }
+     var apps by remember { mutableStateOf<List<AppRuleTarget>?>(null) }
+ 
+     LaunchedEffect(config.appRules.keys.toSet()) {
+@@ -107,12 +117,16 @@ fun PerAppRulesScreen(
+                     val bmp = runCatching {
+                         ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap()
+                     }.getOrNull()
++                    // Resolve the game flag from the package record, not the launcher entry:
++                    // the launcher's ApplicationInfo can miss FLAG_IS_GAME, which made the list and
++                    // the hooked process disagree about which apps the game template covers.
++                    val sysAi = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: ai
+                     result.add(
+                         AppRuleTarget(
+                             packageName = pkg,
+                             label = label,
+                             icon = bmp,
+-                            isGame = isGameAppInfo(ai),
++                            isGame = isGameAppInfo(sysAi),
+                         )
+                     )
+                 }
+@@ -141,14 +155,16 @@ fun PerAppRulesScreen(
+         apps = loaded
+     }
+ 
+-    val filteredApps = remember(apps, query, filterTab, config.appRules) {
++    val defaultTemplateNameFallback = stringResource(R.string.template_default_name)
++
++    val filteredApps = remember(apps, query, filterTab, config.appRules, config.customGamePackages) {
+         val list = apps ?: return@remember emptyList()
+         val q = query.trim()
+         list.filter { entry ->
+             val rule = config.appRules[entry.packageName]
+             val passesTab = when (filterTab) {
+                 AppFilterTab.ALL -> true
+-                AppFilterTab.GAMES -> entry.isGame
++                AppFilterTab.GAMES -> config.isGamePackage(entry.packageName, entry.isGame)
+                 AppFilterTab.CONFIGURED -> rule != null && !rule.isEffectiveNoOp()
+             }
+             val passesQuery = q.isEmpty() ||
+@@ -203,6 +219,11 @@ fun PerAppRulesScreen(
+                 color = MaterialTheme.colorScheme.onBackground,
+                 modifier = Modifier.weight(1f),
+             )
++            FilterChipPill(
++                label = stringResource(R.string.template_title_row, config.templates.size),
++                selected = selection.isNotEmpty(),
++                onClick = { onOpenTemplates() },
++            )
+         }
+ 
+         Surface(
+@@ -301,6 +322,36 @@ fun PerAppRulesScreen(
+                 )
+             }
+         } else {
++            if (selection.isNotEmpty()) {
++                Surface(
++                    shape = RoundedCornerShape(16.dp),
++                    color = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f),
++                    border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
++                    modifier = Modifier.fillMaxWidth(),
++                ) {
++                    Row(
++                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
++                        verticalAlignment = Alignment.CenterVertically,
++                    ) {
++                        Text(
++                            text = stringResource(R.string.template_selected_count, selection.size),
++                            style = MaterialTheme.typography.labelLarge,
++                            color = primary,
++                            modifier = Modifier.weight(1f),
++                        )
++                        Text(
++                            text = stringResource(R.string.action_cancel),
++                            style = MaterialTheme.typography.labelLarge,
++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
++                            modifier = Modifier
++                                .clip(RoundedCornerShape(10.dp))
++                                .clickable { selection = emptySet() }
++                                .padding(horizontal = 10.dp, vertical = 6.dp),
++                        )
++                    }
++                }
++            }
++
+             LazyColumn(
+                 modifier = Modifier
+                     .fillMaxWidth()
+@@ -309,15 +360,223 @@ fun PerAppRulesScreen(
+                 verticalArrangement = Arrangement.spacedBy(8.dp),
+             ) {
+                 items(filteredApps, key = { it.packageName }) { entry ->
++                    val isSelected = selection.contains(entry.packageName)
++                    val entryRule = config.appRules[entry.packageName]
++                    val entryIsGame = config.isGamePackage(entry.packageName, entry.isGame)
++                    val gameTemplate = config.templateById(config.gameTemplateId)
++                    val gameTemplateName = if (entryIsGame && gameTemplate != null && isCoveredByTemplate(entryRule, gameTemplate)) {
++                        gameTemplate.name
++                    } else {
++                        null
++                    }
+                     PerAppRow(
+                         entry = entry,
+-                        rule = config.appRules[entry.packageName],
+-                        onClick = { onSelectApp(entry) },
++                        rule = entryRule,
++                        isGame = entryIsGame,
++                        gameTemplateName = gameTemplateName,
++                        selected = isSelected,
++                        selecting = selection.isNotEmpty(),
++                        onClick = {
++                            if (selection.isEmpty()) {
++                                onSelectApp(entry)
++                            } else {
++                                selection = if (isSelected) selection - entry.packageName else selection + entry.packageName
++                            }
++                        },
++                        onLongClick = {
++                            selection = if (isSelected) selection - entry.packageName else selection + entry.packageName
++                        },
+                     )
+                 }
+             }
+         }
+     }
++
++    if (namingTemplate) {
++        AlertDialog(
++            onDismissRequest = { namingTemplate = false },
++            title = { Text(stringResource(R.string.template_name_title)) },
++            text = {
++                BasicTextField(
++                    value = templateNameInput,
++                    onValueChange = { templateNameInput = it.take(24) },
++                    singleLine = true,
++                    textStyle = MaterialTheme.typography.bodyMedium.copy(
++                        color = MaterialTheme.colorScheme.onSurface,
++                    ),
++                    decorationBox = { inner ->
++                        Surface(
++                            shape = RoundedCornerShape(10.dp),
++                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
++                            modifier = Modifier.fillMaxWidth(),
++                        ) {
++                            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
++                                if (templateNameInput.isEmpty()) {
++                                    Text(
++                                        text = stringResource(R.string.template_name_hint),
++                                        style = MaterialTheme.typography.bodyMedium,
++                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
++                                    )
++                                }
++                                inner()
++                            }
++                        }
++                    },
++                    modifier = Modifier.fillMaxWidth(),
++                )
++            },
++            confirmButton = {
++                TextButton(
++                    onClick = {
++                        val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
++                        if (seed != null) {
++                            val name = templateNameInput.trim()
++                                .ifEmpty { defaultTemplateNameFallback }
++                            onConfigChange(config.saveTemplate(name, seed).first)
++                        }
++                        namingTemplate = false
++                    },
++                ) { Text(stringResource(R.string.template_create)) }
++            },
++            dismissButton = {
++                TextButton(onClick = { namingTemplate = false }) {
++                    Text(stringResource(R.string.action_cancel))
++                }
++            },
++        )
++    }
++
++    if (showTemplateSheet) {
++        TemplateSheet(
++            config = config,
++            selectedCount = selection.size,
++            onDismiss = { showTemplateSheet = false },
++            onApply = { templateId ->
++                if (selection.isNotEmpty()) {
++                    onConfigChange(config.applyTemplate(templateId, selection))
++                    selection = emptySet()
++                }
++                showTemplateSheet = false
++            },
++            onDelete = { templateId ->
++                onConfigChange(config.deleteTemplate(templateId))
++            },
++            onCreateFrom = {
++                // Seed a template from the first selected app that already has a rule.
++                val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
++                if (seed != null) {
++                    templateNameInput = ""
++                    namingTemplate = true
++                }
++            },
++            onMarkGames = {
++                var next = config
++                for (pkg in selection) next = next.setCustomGamePackage(pkg, true)
++                onConfigChange(next)
++                selection = emptySet()
++                showTemplateSheet = false
++            },
++            onSetGameTemplate = { templateId ->
++                onConfigChange(config.copy(gameTemplateId = templateId))
++            },
++        )
++    }
++}
++
++@Composable
++private fun TemplateSheet(
++    config: EdgeConfig,
++    selectedCount: Int,
++    onDismiss: () -> Unit,
++    onApply: (String) -> Unit,
++    onDelete: (String) -> Unit,
++    onCreateFrom: (String) -> Unit,
++    onMarkGames: () -> Unit,
++    onSetGameTemplate: (String?) -> Unit,
++) {
++    val defaultTemplateName = stringResource(R.string.template_default_name)
++    AlertDialog(
++        onDismissRequest = onDismiss,
++        title = { Text(stringResource(R.string.template_title)) },
++        text = {
++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                if (selectedCount > 0) {
++                    Text(
++                        text = stringResource(R.string.template_selected_count, selectedCount),
++                        style = MaterialTheme.typography.bodySmall,
++                    )
++                    Text(
++                        text = stringResource(R.string.template_mark_games),
++                        style = MaterialTheme.typography.labelLarge,
++                        color = MaterialTheme.colorScheme.primary,
++                        modifier = Modifier
++                            .clip(RoundedCornerShape(10.dp))
++                            .clickable(onClick = onMarkGames)
++                            .padding(vertical = 6.dp),
++                    )
++                }
++                if (config.templates.isEmpty()) {
++                    Text(
++                        text = stringResource(R.string.template_empty),
++                        style = MaterialTheme.typography.bodySmall,
++                    )
++                } else {
++                    for (t in config.templates) {
++                        Row(
++                            modifier = Modifier
++                                .fillMaxWidth()
++                                .clip(RoundedCornerShape(10.dp))
++                                .clickable { onApply(t.id) }
++                                .padding(vertical = 8.dp),
++                            verticalAlignment = Alignment.CenterVertically,
++                        ) {
++                            Text(
++                                text = t.name,
++                                style = MaterialTheme.typography.bodyMedium,
++                                modifier = Modifier.weight(1f),
++                            )
++                            Text(
++                                text = if (config.gameTemplateId == t.id) {
++                                    stringResource(R.string.template_game_active)
++                                } else {
++                                    stringResource(R.string.template_set_game)
++                                },
++                                style = MaterialTheme.typography.labelSmall,
++                                color = MaterialTheme.colorScheme.primary,
++                                modifier = Modifier
++                                    .clip(RoundedCornerShape(8.dp))
++                                    .clickable { onSetGameTemplate(if (config.gameTemplateId == t.id) null else t.id) }
++                                    .padding(horizontal = 8.dp, vertical = 4.dp),
++                            )
++                            Text(
++                                text = stringResource(R.string.template_delete),
++                                style = MaterialTheme.typography.labelSmall,
++                                color = MaterialTheme.colorScheme.error,
++                                modifier = Modifier
++                                    .clip(RoundedCornerShape(8.dp))
++                                    .clickable { onDelete(t.id) }
++                                    .padding(horizontal = 8.dp, vertical = 4.dp),
++                            )
++                        }
++                    }
++                }
++                if (selectedCount > 0) {
++                    Text(
++                        text = stringResource(R.string.template_save_from_selection),
++                        style = MaterialTheme.typography.labelLarge,
++                        color = MaterialTheme.colorScheme.primary,
++                        modifier = Modifier
++                            .clip(RoundedCornerShape(10.dp))
++                            .clickable { onCreateFrom(defaultTemplateName) }
++                            .padding(vertical = 6.dp),
++                    )
++                }
++            }
++        },
++        confirmButton = {
++            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
++        },
++    )
+ }
+ 
+ @Composable
+@@ -352,7 +611,12 @@ private fun FilterChipPill(
+ private fun PerAppRow(
+     entry: AppRuleTarget,
+     rule: AppRule?,
++    isGame: Boolean = entry.isGame,
++    gameTemplateName: String? = null,
++    selected: Boolean = false,
++    selecting: Boolean = false,
+     onClick: () -> Unit,
++    onLongClick: () -> Unit = {},
+ ) {
+     val hyper = LocalHyperColors.current
+     val primary = MaterialTheme.colorScheme.primary
+@@ -362,6 +626,12 @@ private fun PerAppRow(
+     val statusColor: Color
+     val statusBg: Color
+     when {
++        rule?.mode != AppRuleMode.CUSTOM && rule?.mode != AppRuleMode.DISABLE &&
++            gameTemplateName != null -> {
++            statusText = stringResource(R.string.per_app_status_game_template, gameTemplateName)
++            statusColor = primary
++            statusBg = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f)
++        }
+         rule?.mode == AppRuleMode.DISABLE -> {
+             statusText = stringResource(R.string.per_app_status_disabled)
+             statusColor = errorColor
+@@ -381,12 +651,12 @@ private fun PerAppRow(
+ 
+     Surface(
+         shape = RoundedCornerShape(18.dp),
+-        color = MaterialTheme.colorScheme.surface,
+-        border = BorderStroke(0.75.dp, hyper.cardBorder),
++        color = if (selected) primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
++        border = BorderStroke(if (selected) 1.dp else 0.75.dp, if (selected) primary else hyper.cardBorder),
+         modifier = Modifier
+             .fillMaxWidth()
+             .clip(RoundedCornerShape(18.dp))
+-            .clickable(onClick = onClick),
++            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+     ) {
+         Row(
+             modifier = Modifier
+@@ -421,7 +691,7 @@ private fun PerAppRow(
+                         overflow = TextOverflow.Ellipsis,
+                         modifier = Modifier.weight(1f, fill = false),
+                     )
+-                    if (entry.isGame) {
++                    if (isGame) {
+                         Spacer(Modifier.width(6.dp))
+                         Surface(
+                             shape = CircleShape,
+@@ -461,6 +731,21 @@ private fun PerAppRow(
+ }
+ 
+ @Suppress("DEPRECATION")
++/**
++ * A game is shown as running the game template when it has no rule of its own, was applied from
++ * that template, or - the case that confused the list - carries a hand-made rule whose content is
++ * exactly what the template now holds (it is the template's source).
++ */
++private fun isCoveredByTemplate(rule: AppRule?, template: RuleTemplate): Boolean {
++    if (rule == null || rule.mode == AppRuleMode.INHERIT) return true
++    if (rule.mode == AppRuleMode.DISABLE) return false
++    if (rule.templateId == template.id) return true
++    // Compare normalized copies: the stored rule may hold values the template sanitized away.
++    val a = rule.copy(templateId = null).sanitized()
++    val b = template.rule.copy(templateId = null).sanitized()
++    return a == b
++}
++
+ private fun isGameAppInfo(ai: ApplicationInfo): Boolean {
+     return (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
+         ai.category == ApplicationInfo.CATEGORY_GAME
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
 index 11d5dfb..e30a699 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
@@ -1307,18 +2223,21 @@ index 2fcab47..fa82d07 100644
                  EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
                  EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
-index 8e486e2..cb97047 100644
+index 8e486e2..870f4c2 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
 +++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
-@@ -2,6 +2,7 @@ package com.ziadzero.hyperedge.xposed.systemui
+@@ -2,8 +2,10 @@ package com.ziadzero.hyperedge.xposed.systemui
  
  import android.app.KeyguardManager
  import android.content.BroadcastReceiver
 +import android.content.ComponentCallbacks
  import android.content.Context
  import android.content.Intent
++import android.content.pm.ApplicationInfo
  import android.content.IntentFilter
-@@ -16,6 +17,8 @@ import android.os.IBinder
+ import android.content.res.Configuration
+ import android.database.ContentObserver
+@@ -16,6 +18,8 @@ import android.os.IBinder
  import android.os.Looper
  import android.os.Parcel
  import android.provider.Settings
@@ -1327,7 +2246,7 @@ index 8e486e2..cb97047 100644
  import android.view.Display
  import android.view.Gravity
  import android.view.MotionEvent
-@@ -68,6 +71,9 @@ internal object SystemUiGestureStubHost {
+@@ -68,6 +72,9 @@ internal object SystemUiGestureStubHost {
      private val loggedFirstTouch = AtomicBoolean(false)
      private val exclusionLock = Any()
  
@@ -1337,7 +2256,7 @@ index 8e486e2..cb97047 100644
      @Volatile private var appContextRef: Context? = null
      @Volatile private var windowManager: WindowManager? = null
      @Volatile private var keyguardManager: KeyguardManager? = null
-@@ -79,6 +85,14 @@ internal object SystemUiGestureStubHost {
+@@ -79,6 +86,15 @@ internal object SystemUiGestureStubHost {
      @Volatile private var currentForegroundPackage: String? = null
      @Volatile private var cachedGlobalConfig: EdgeConfig? = null
      @Volatile private var cachedFgKey: String? = "__unset__"
@@ -1345,6 +2264,7 @@ index 8e486e2..cb97047 100644
 +    @Volatile private var lastTouchRawX: Float = 0f
 +    @Volatile private var displayListener: DisplayManager.DisplayListener? = null
 +    @Volatile private var activeDisplaySignature: String = ""
++    private val gameFlagCache = HashMap<String, Boolean>()
 +    /** One stub pair per ON display, so folding never has to migrate a window between panels. */
 +    private val allStubViews = ArrayList<Pair<EdgeStubWindowView, EdgeStubWindowView>>()
 +    private var configCallbacks: ComponentCallbacks? = null
@@ -1352,7 +2272,7 @@ index 8e486e2..cb97047 100644
      @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
  
      private var activeStreamConfig: EdgeConfig = EdgeConfig()
-@@ -110,7 +124,7 @@ internal object SystemUiGestureStubHost {
+@@ -110,7 +126,7 @@ internal object SystemUiGestureStubHost {
  
              override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
                  val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
@@ -1361,7 +2281,7 @@ index 8e486e2..cb97047 100644
              }
  
              override fun onHapticReady(anchorView: View?) {
-@@ -132,7 +146,9 @@ internal object SystemUiGestureStubHost {
+@@ -132,7 +148,9 @@ internal object SystemUiGestureStubHost {
  
          val runStart = Runnable {
              EdgeLog.safeRun("SystemUiGestureStubHost.start") {
@@ -1372,7 +2292,7 @@ index 8e486e2..cb97047 100644
                  if (wm == null) {
                      started.set(false)
                      return@safeRun
-@@ -146,16 +162,18 @@ internal object SystemUiGestureStubHost {
+@@ -146,16 +164,18 @@ internal object SystemUiGestureStubHost {
                  val initialResolved = resolveCurrent(initialGlobal).config
                  session.attachOverlays(ctx, wm, initialResolved, preferDisplayOverlay = true)
  
@@ -1397,7 +2317,7 @@ index 8e486e2..cb97047 100644
  
                  ConfigBridge.registerListener { newConfig ->
                      ForegroundAppTracker.syncEnabled(ctx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
-@@ -196,16 +214,22 @@ internal object SystemUiGestureStubHost {
+@@ -196,16 +216,22 @@ internal object SystemUiGestureStubHost {
                  }
                  systemStateReceiver = null
                  navObserver = null
@@ -1426,7 +2346,7 @@ index 8e486e2..cb97047 100644
                  windowManager = null
                  keyguardManager = null
                  loggedFirstTouch.set(false)
-@@ -228,6 +252,133 @@ internal object SystemUiGestureStubHost {
+@@ -228,6 +254,133 @@ internal object SystemUiGestureStubHost {
          }
      }
  
@@ -1560,7 +2480,7 @@ index 8e486e2..cb97047 100644
      private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
          val cfg = resolveCurrent(ConfigBridge.currentConfig).config
          val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
-@@ -283,13 +434,30 @@ internal object SystemUiGestureStubHost {
+@@ -283,13 +436,30 @@ internal object SystemUiGestureStubHost {
          }
      }
  
@@ -1592,7 +2512,34 @@ index 8e486e2..cb97047 100644
          val active = !isGuardBlocked(config, isLandscape, side)
          if (!active) return 1
          return (handle.widthDp * res.displayMetrics.density).roundToInt().coerceAtLeast(1)
-@@ -341,13 +509,15 @@ internal object SystemUiGestureStubHost {
+@@ -329,25 +499,41 @@ internal object SystemUiGestureStubHost {
+         if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
+             return cachedResolvedConfig
+         }
+-        val next = EdgeConfigResolver.resolve(globalConfig, fg)
++        val next = EdgeConfigResolver.resolve(globalConfig, fg, systemIsGame = isSystemGamePackage(fg))
+         cachedGlobalConfig = globalConfig
+         cachedFgKey = fg
+         cachedResolvedConfig = next
+         return next
+     }
+ 
++    /** System game flag, cached per package; the game template applies to these as well. */
++    private fun isSystemGamePackage(pkg: String?): Boolean {
++        if (pkg.isNullOrBlank()) return false
++        gameFlagCache[pkg]?.let { return it }
++        val result = runCatching {
++            val pm = appContextRef?.packageManager ?: return@runCatching false
++            val ai = pm.getApplicationInfo(pkg, 0)
++            (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
++                ai.category == ApplicationInfo.CATEGORY_GAME
++        }.getOrDefault(false)
++        gameFlagCache[pkg] = result
++        return result
++    }
++
+     private fun updateActiveUi(config: EdgeConfig) {
+         val ctx = appContextRef ?: return
          val navEnabled = SystemGestureGuard.isSystemGestureNavEnabled(ctx)
          val unlocked = keyguardManager?.isKeyguardLocked != true
          session.updatePreview(config, visible = navEnabled && unlocked)
@@ -1611,7 +2558,7 @@ index 8e486e2..cb97047 100644
          val desiredW = computeWindowWidthPx(view.side, config, view.resources)
          val lp = view.layoutParams as? WindowManager.LayoutParams
          if (lp != null && lp.width != desiredW) {
-@@ -544,7 +714,7 @@ internal object SystemUiGestureStubHost {
+@@ -544,7 +730,7 @@ internal object SystemUiGestureStubHost {
  
                  val config = resolveCurrent(ConfigBridge.currentConfig).config
                  val res = resources
@@ -1620,7 +2567,7 @@ index 8e486e2..cb97047 100644
                  if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
                      touchableRegion.setEmpty()
                      return@safeRun
-@@ -595,14 +765,17 @@ internal object SystemUiGestureStubHost {
+@@ -595,14 +781,17 @@ internal object SystemUiGestureStubHost {
  
          override fun onTouchEvent(event: MotionEvent): Boolean {
              val action = event.actionMasked
@@ -1652,7 +2599,7 @@ index 00fbd7d..d654d89 100644
      <string name="action_screenshot">لقطة شاشة</string>
      <string name="action_launch_app">فتح تطبيق</string>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 617fb9c..b7bba50 100644
+index 617fb9c..0f2ea3a 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -59,6 +59,13 @@
@@ -1686,6 +2633,41 @@ index 617fb9c..b7bba50 100644
      <string name="action_screen_off">Lock screen</string>
      <string name="action_screenshot">Screenshot</string>
      <string name="action_launch_app">Open app</string>
+@@ -176,6 +184,26 @@
+     <string name="pick_app_empty">No matching apps</string>
+ 
+     <string name="per_app_card_title">Per-app rules</string>
++    <string name="template_title">Rule templates</string>
++    <string name="template_new">New template</string>
++    <string name="template_empty_standalone">No templates yet. Create one, configure it, then pick it from the app list.</string>
++    <string name="template_game_mode">Game mode</string>
++    <string name="template_game_mode_desc">Gestures for every app treated as a game</string>
++    <string name="template_title_row">Templates (%1$d)</string>
++    <string name="template_empty">No templates yet. Select configured apps and save them as a template.</string>
++    <string name="template_delete">Delete</string>
++    <string name="template_set_game">Use for games</string>
++    <string name="template_game_active">Game rule ✓</string>
++    <string name="template_selected_count">%1$d app(s) selected</string>
++    <string name="template_mark_games">Mark as game (custom game mode)</string>
++    <string name="template_save_from_selection">Save the selected app\'s rule as a template</string>
++    <string name="template_default_name">My template</string>
++    <string name="template_name_title">Name this template</string>
++    <string name="template_name_hint">e.g. Games · quiet edges</string>
++    <string name="template_create">Create</string>
++    <string name="per_app_status_game_template">Game · %1$s</string>
++    <string name="per_app_game_template_active">Controlled by game template: %1$s</string>
++    <string name="per_app_game_template_hint">Gestures here follow that template. Pick Custom to override it for this game only.</string>
+     <string name="per_app_card_desc_none">Customize or disable per app</string>
+     <string name="per_app_card_desc_count">%1$d configured</string>
+     <string name="per_app_title">Per-app rules</string>
+@@ -191,6 +219,7 @@
+ 
+     <string name="per_app_mode_section">Rule mode</string>
+     <string name="per_app_mode_inherit">Default</string>
++    <string name="per_app_mode_game_template">Follow game template</string>
+     <string name="per_app_mode_disable">Disable</string>
+     <string name="per_app_mode_custom">Custom</string>
+     <string name="per_app_disable_explain">HyperEdge pauses completely inside this app and yields edge touches back to the system or app.</string>
 diff --git a/app/src/main/resources/META-INF/xposed/scope.list b/app/src/main/resources/META-INF/xposed/scope.list
 index c52e08b..709e22f 100644
 --- a/app/src/main/resources/META-INF/xposed/scope.list
@@ -1733,10 +2715,10 @@ index d8955df..2aa9367 100644
          assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
 diff --git a/docs/FORK.md b/docs/FORK.md
 new file mode 100644
-index 0000000..3ec9830
+index 0000000..5f02c46
 --- /dev/null
 +++ b/docs/FORK.md
-@@ -0,0 +1,226 @@
+@@ -0,0 +1,253 @@
 +# HyperEdge — 我们的分支（YG）
 +
 +本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -1963,20 +2945,117 @@ index 0000000..3ec9830
 +| 反悔 | 回拉超过 20dp | 仍会降级成短滑（上游 `longSwipe_pullBackToShort_*` 用例保护这条路径） |
 +
 +改阈值时必须同时看 `GestureEngineTest` 里的 `longSwipe_*` 用例，它们固定了这三者的关系。
++
++## 规则模板与游戏模式（v2.0.0 起）
++
++模板是独立实体，不再需要"先配应用再另存"：
++
++```
++EdgeConfig
++├─ templates: List<RuleTemplate>     ← id / name / rule，可增删改
++├─ gameRule: AppRule?                ← 游戏模式独立规则
++├─ appRules: Map<pkg, AppRule>       ← app 上的规则（可带 templateId 标记）
++└─ customGamePackages: Set<String>   ← 用户自定义"这是游戏"
++```
++
++判定顺序（`EdgeConfigResolver`）：
++
++```
++appRules[pkg]  >  gameRule（该包是游戏时）  >  游戏模板  >  全局
++```
++
++要点：
++
++- **套用是复制**：`applyTemplate` 把模板 rule 写进应用（附 `templateId` 标记），之后改模板不会悄悄
++  改写已套用的应用。想同步就用「用当前模板覆盖此应用」（未实现，需要时再加）。
++- **谁算游戏**：`系统 FLAG_IS_GAME / CATEGORY_GAME` **或** `customGamePackages`。
++  列表与 host 必须用同一个来源（都读 `getApplicationInfo`），否则会出现「列表显示默认、实际按游戏模板跑」。
++- **列表状态**：游戏且被游戏规则/模板接管时显示「游戏 · <名>」；规则内容与模板一致（比较前都 `sanitized()`）
++  也算接管——否则模板来源那个应用会一直显示「自定义」。
 diff --git a/patches/0001-hyperos-sidebar-and-sdk37.patch b/patches/0001-hyperos-sidebar-and-sdk37.patch
 new file mode 100644
-index 0000000..97fff4b
+index 0000000..98bca74
 --- /dev/null
 +++ b/patches/0001-hyperos-sidebar-and-sdk37.patch
-@@ -0,0 +1,1954 @@
+@@ -0,0 +1,2971 @@
 +diff --git a/CHANGELOG.md b/CHANGELOG.md
-+index 04778c3..e6adef7 100644
++index 04778c3..b0ad44c 100644
 +--- a/CHANGELOG.md
 ++++ b/CHANGELOG.md
-+@@ -47,3 +47,134 @@
++@@ -47,3 +47,204 @@
 + - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
 + - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 + - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+++
+++## v2.0.0 (fork)
+++
+++### 模板改成独立实体
+++- 分应用页右上角「模板」进入**模板管理页**：直接「新建模板」→ 命名 → 进入规则编辑器配置
+++  （边缘开关、横屏策略、动作覆盖都在内）→ 保存。不再需要先配某个应用再另存。
+++- 模板可随时再点开编辑、删除；删除只清掉应用上的模板标记，不影响应用规则。
+++- 应用到应用：分应用列表长按多选 → 模板面板里点模板名，即批量套用。
+++
+++### 游戏模式独立成项
+++- 模板管理页顶部固定一个「游戏模式」条目，点进去就是一套独立规则
+++  （`EdgeConfig.gameRule`），不需要先做模板。
+++- 判定顺序：应用专属规则 → 游戏模式规则 → 游戏模板 → 全局设置。
+++
+++## v1.9.3 (fork)
+++
+++- **谁算游戏，两边统一：** 列表原先用启动器返回的 `ApplicationInfo` 判断游戏标记，
+++  而被 hook 的进程用 `getApplicationInfo()`，两者对同一包可能给出不同结果——
+++  于是出现「列表显示默认，实际却按游戏模板跑」。现在两侧都读包记录。
+++- **模板覆盖比较规范化：** 把手写规则与模板规则都 `sanitized()` 后再比较，作为模板来源的应用
+++  不再因未规范化的字段被判成「自定义」。
+++- **编辑页模式文案：** 被游戏模板接管时，第一个模式按钮显示「跟随游戏模板」，
+++  并且默认就选中它，不再看起来像用户已经选过「自定义」。
+++
+++## v1.9.2 (fork)
+++
+++- **模板来源应用也显示游戏模板：** 作为游戏模板来源的应用存的是手写规则（没有模板标记），
+++  列表里一直显示「自定义」。现在内容与游戏模板一致时也算被模板覆盖，显示「游戏 · <模板名>」。
+++- **编辑页提示：** 打开被游戏模板接管的游戏，顶部会显示「当前由游戏模板「X」接管」，
+++  并说明选「自定义」会覆盖模板，避免"点进去全是默认、不知道到底生效没"。
+++
+++## v1.9.1 (fork)
+++
+++- **模板可命名：** 创建模板时弹出命名框，不再统一叫「我的模板」。
+++- **游戏应用显示实际规则：** 被游戏模板接管的游戏，行状态从「默认」变为
+++  「游戏 · <模板名>」，一眼能看出它跑的是哪套规则；有专属规则的应用仍显示自己的状态。
+++
+++## v1.9.0 (fork)
+++
+++### 游戏模式可以有独立手势了
+++- 模板面板里每个模板多了「**用作游戏规则**」开关：指定后，所有被判为游戏的应用
+++  （系统标记 **或** 你手动标记）在没有专属规则时都会套用这套模板。
+++- 优先级：**应用专属规则 > 游戏模板 > 全局设置**。
+++- 系统游戏标记在 host 侧按包名缓存，不额外增加每帧开销。
+++
+++### 用法
+++1. 分应用页 → 长按一个已配置的应用 → 模板面板 →「把选中的应用规则存为模板」
+++2. 同一个面板里给这个模板点「用作游戏规则」
+++3. 之后所有游戏都按它走；单个游戏想例外，就给它配专属规则，优先级更高
+++
+++## v1.8.1 (fork)
+++
+++- **修复：标记为游戏不生效。** 应用列表只在 `appRules` 变化时重建，而游戏标记存在
+++  `customGamePackages`，因此徽章和「游戏」筛选都不会刷新。列表现在同时以它作为依赖，
+++  并在渲染时解析「系统标记 或 用户标记」。
+++
+++## v1.8.0 (fork)
+++
+++### 分应用规则：模板化
+++- **规则模板：** 一套规则（禁用 / 边缘开关 / 横屏策略 / 动作覆盖）可存为模板，
+++  在分应用页长按进入多选，选中多个应用后一键套用。
+++- **套用是复制：** 模板内容会被复制进各应用，之后改模板不会悄悄改写已套用的应用。
+++- **创建方式：** 选中一个已配置的应用，即可把它的规则存成模板；模板可删除，
+++  删除时只清掉应用上的模板标记，规则本身保留。
+++- **长按多选：** 分应用列表支持长按进入多选，顶部显示已选数量，可一键取消。
+++
+++### 游戏识别：可自定义
+++- 游戏判定从「只看系统 `FLAG_IS_GAME` / `CATEGORY_GAME`」改为
+++  「系统标记 **或** 用户自行标记」，多选后可直接"标记为游戏"。
+++- 这样启动器没打标记的游戏也能进「游戏」筛选，并被游戏规则命中。
 ++
 ++## v1.7.1 (fork)
 ++
@@ -2152,7 +3231,7 @@ index 0000000..97fff4b
 +    - **System UI** (`com.android.systemui`)
 +    - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
 +diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-+index 64b881d..959404b 100644
++index 64b881d..450b5e4 100644
 +--- a/app/build.gradle.kts
 ++++ b/app/build.gradle.kts
 +@@ -20,21 +20,28 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
@@ -2161,8 +3240,8 @@ index 0000000..97fff4b
 + 
 +-val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
 +-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
-++val appVersionName = providers.gradleProperty("versionName").orElse("1.7.1").get()
-++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 107100
+++val appVersionName = providers.gradleProperty("versionName").orElse("2.0.0").get()
+++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 200000
 + 
 + android {
 +     namespace = "com.ziadzero.hyperedge"
@@ -2190,11 +3269,91 @@ index 0000000..97fff4b
 +         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
 + 
 +         ndk {
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt b/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt
++index 19f1d24..3b3ca2d 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/core/config/AppRule.kt
++@@ -138,6 +138,11 @@ data class HandleActionOverrides(
++ }
++ 
++ data class AppRule(
+++    /**
+++     * Template this rule was applied from, if any. Purely informational: applying a template copies
+++     * its content, so tweaking a template later does not silently rewrite unrelated apps.
+++     */
+++    val templateId: String? = null,
++     val mode: AppRuleMode = AppRuleMode.INHERIT,
++     val disableLeftEdge: Boolean = false,
++     val disableRightEdge: Boolean = false,
++@@ -184,6 +189,7 @@ data class AppRule(
++     }
++ 
++     fun toJsonObject(): JSONObject = JSONObject().apply {
+++        templateId?.let { put("templateId", it) }
++         put("mode", mode.id)
++         if (mode == AppRuleMode.CUSTOM) {
++             if (disableLeftEdge) put("disableLeft", true)
++@@ -198,10 +204,12 @@ data class AppRule(
++         fun fromJsonObject(obj: JSONObject?): AppRule? {
++             if (obj == null) return null
++             val mode = AppRuleMode.fromId(obj.optString("mode", AppRuleMode.INHERIT.id))
+++            val templateId = obj.optString("templateId", "").trim().takeIf { it.isNotEmpty() }
++             val rule = when (mode) {
++-                AppRuleMode.INHERIT -> AppRule(mode = AppRuleMode.INHERIT)
++-                AppRuleMode.DISABLE -> AppRule(mode = AppRuleMode.DISABLE)
+++                AppRuleMode.INHERIT -> AppRule(mode = AppRuleMode.INHERIT, templateId = templateId)
+++                AppRuleMode.DISABLE -> AppRule(mode = AppRuleMode.DISABLE, templateId = templateId)
++                 AppRuleMode.CUSTOM -> AppRule(
+++                    templateId = templateId,
++                     mode = AppRuleMode.CUSTOM,
++                     disableLeftEdge = obj.optBoolean("disableLeft", false),
++                     disableRightEdge = obj.optBoolean("disableRight", false),
++@@ -218,3 +226,32 @@ data class AppRule(
++         }
++     }
++ }
+++
+++/** Reusable per-app rule template: create once, apply to many packages. */
+++data class RuleTemplate(
+++    val id: String,
+++    val name: String,
+++    val rule: AppRule,
+++) {
+++    fun sanitized(): RuleTemplate = copy(
+++        id = id.trim(),
+++        name = name.trim().take(40).ifEmpty { "Template" },
+++        rule = rule.sanitized(),
+++    )
+++
+++    fun toJsonObject(): JSONObject = JSONObject().apply {
+++        put("id", id)
+++        put("name", name)
+++        put("rule", rule.toJsonObject())
+++    }
+++
+++    companion object {
+++        fun fromJsonObject(obj: JSONObject?): RuleTemplate? {
+++            if (obj == null) return null
+++            val id = obj.optString("id", "").trim().ifEmpty { return null }
+++            val name = obj.optString("name", "").trim().ifEmpty { id }
+++            val rule = AppRule.fromJsonObject(obj.optJSONObject("rule")) ?: return null
+++            return RuleTemplate(id = id, name = name, rule = rule).sanitized()
+++        }
+++    }
+++}
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt
-+index 64152f0..e1a9628 100644
++index 64152f0..a77a7ff 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt
 ++++ b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfig.kt
-+@@ -214,10 +214,32 @@ data class EdgeConfig(
++@@ -4,6 +4,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
++ import com.ziadzero.hyperedge.core.model.EdgeSide
++ import com.ziadzero.hyperedge.core.model.GestureDirection
++ import com.ziadzero.hyperedge.core.model.SwipeLength
+++import org.json.JSONArray
++ import org.json.JSONObject
++ 
++ object EdgePrefs {
++@@ -214,10 +215,40 @@ data class EdgeConfig(
 +     val hapticEnabled: Boolean = true,
 +     val disableInLandscape: Boolean = true,
 +     val showActionBadge: Boolean = false,
@@ -2211,6 +3370,14 @@ index 0000000..97fff4b
 +     val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
 +     val rightHandle: HandleConfig = HandleConfig.defaultRight(),
 +     val appRules: Map<String, AppRule> = emptyMap(),
+++    /** Reusable rule templates; applying one copies its content into the selected apps. */
+++    val templates: List<RuleTemplate> = emptyList(),
+++    /** Packages the user marked as games on top of the system's own game flags. */
+++    val customGamePackages: Set<String> = emptySet(),
+++    /** Rule template applied to game packages that have no explicit rule of their own. */
+++    val gameTemplateId: String? = null,
+++    /** Standalone game-mode rule; takes precedence over [gameTemplateId] for game packages. */
+++    val gameRule: AppRule? = null,
 + ) {
 ++    /** Applies the cover-screen overrides when the gesture runs on the small panel. */
 ++    fun forPanel(innerPanel: Boolean): EdgeConfig {
@@ -2227,7 +3394,62 @@ index 0000000..97fff4b
 +     fun handleFor(side: EdgeSide): HandleConfig = when (side) {
 +         EdgeSide.LEFT -> leftHandle
 +         EdgeSide.RIGHT -> rightHandle
-+@@ -257,6 +279,10 @@ data class EdgeConfig(
++@@ -228,6 +259,54 @@ data class EdgeConfig(
++         return appRules[pkg]
++     }
++ 
+++    fun templateById(id: String?): RuleTemplate? =
+++        id?.let { tid -> templates.firstOrNull { it.id == tid } }
+++
+++    /** Copies a template's rule into every selected package, tagging which template was used. */
+++    fun applyTemplate(templateId: String, packages: Collection<String>): EdgeConfig {
+++        val template = templateById(templateId) ?: return this
+++        val next = LinkedHashMap(appRules)
+++        for (raw in packages) {
+++            val pkg = raw.trim()
+++            if (pkg.isEmpty()) continue
+++            next[pkg] = template.rule.copy(templateId = template.id)
+++        }
+++        return copy(appRules = next)
+++    }
+++
+++    fun saveTemplate(name: String, rule: AppRule): Pair<EdgeConfig, String> {
+++        val id = "t" + System.currentTimeMillis().toString(36)
+++        val template = RuleTemplate(id = id, name = name, rule = rule.copy(templateId = null)).sanitized()
+++        return copy(templates = templates + template) to id
+++    }
+++
+++    fun withTemplateRule(templateId: String, rule: AppRule): EdgeConfig = copy(
+++        templates = templates.map { if (it.id == templateId) it.copy(rule = rule) else it },
+++    )
+++
+++    fun updateTemplate(templateId: String, name: String, rule: AppRule): EdgeConfig = copy(
+++        templates = templates.map {
+++            if (it.id == templateId) it.copy(name = name.trim().take(40).ifEmpty { it.name }, rule = rule) else it
+++        },
+++    )
+++
+++    fun deleteTemplate(templateId: String): EdgeConfig = copy(
+++        templates = templates.filterNot { it.id == templateId },
+++        appRules = appRules.mapValues { (_, r) -> if (r.templateId == templateId) r.copy(templateId = null) else r },
+++    )
+++
+++    /** System game flag plus the user's own markings. */
+++    fun isGamePackage(pkg: String, systemIsGame: Boolean): Boolean =
+++        systemIsGame || customGamePackages.contains(pkg)
+++
+++    fun setCustomGamePackage(pkg: String, game: Boolean): EdgeConfig {
+++        val p = pkg.trim()
+++        if (p.isEmpty()) return this
+++        val next = HashSet(customGamePackages)
+++        if (game) next.add(p) else next.remove(p)
+++        return copy(customGamePackages = next)
+++    }
+++
++     fun withAppRule(packageName: String, rule: AppRule?): EdgeConfig {
++         val pkg = packageName.trim()
++         if (pkg.isEmpty()) return this
++@@ -257,7 +336,13 @@ data class EdgeConfig(
 +             diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
 +             leftHandle = leftHandle.sanitized(),
 +             rightHandle = rightHandle.sanitized(),
@@ -2236,9 +3458,12 @@ index 0000000..97fff4b
 ++            outerLeftHandle = outerLeftHandle?.sanitized(),
 ++            outerRightHandle = outerRightHandle?.sanitized(),
 +             appRules = cleanRules,
+++            templates = templates.mapNotNull { it.sanitized().takeIf { t -> t.id.isNotEmpty() } },
+++            customGamePackages = customGamePackages.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet(),
 +         )
 +     }
-+@@ -270,6 +296,10 @@ data class EdgeConfig(
++ 
++@@ -270,8 +355,24 @@ data class EdgeConfig(
 +         put("hapticEnabled", hapticEnabled)
 +         put("disableInLandscape", disableInLandscape)
 +         put("showActionBadge", showActionBadge)
@@ -2248,8 +3473,47 @@ index 0000000..97fff4b
 ++        outerRightHandle?.let { put("outerRightHandle", it.toJsonObject()) }
 +         put("leftHandle", leftHandle.toJsonObject())
 +         put("rightHandle", rightHandle.toJsonObject())
+++        if (templates.isNotEmpty()) {
+++            val arr = JSONArray()
+++            for (t in templates) arr.put(t.toJsonObject())
+++            put("templates", arr)
+++        }
+++        gameTemplateId?.let { put("gameTemplateId", it) }
+++        gameRule?.let { put("gameRule", it.toJsonObject()) }
+++        if (customGamePackages.isNotEmpty()) {
+++            val arr = JSONArray()
+++            for (pkg in customGamePackages) arr.put(pkg)
+++            put("customGames", arr)
+++        }
 +         if (appRules.isNotEmpty()) {
-+@@ -328,6 +358,22 @@ data class EdgeConfig(
++             val rulesObj = JSONObject()
++             for ((pkg, rule) in appRules) {
++@@ -289,6 +390,24 @@ data class EdgeConfig(
++     companion object {
++         private const val LEGACY_REFERENCE_WIDTH_DP = 394.0
++ 
+++        private fun parseTemplates(arr: JSONArray?): List<RuleTemplate> {
+++            if (arr == null) return emptyList()
+++            val out = ArrayList<RuleTemplate>(arr.length())
+++            for (i in 0 until arr.length()) {
+++                RuleTemplate.fromJsonObject(arr.optJSONObject(i))?.let(out::add)
+++            }
+++            return out
+++        }
+++
+++        private fun parseStringSet(arr: JSONArray?): Set<String> {
+++            if (arr == null) return emptySet()
+++            val out = LinkedHashSet<String>(arr.length())
+++            for (i in 0 until arr.length()) {
+++                arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let(out::add)
+++            }
+++            return out
+++        }
+++
++         fun fromJson(raw: String?): EdgeConfig {
++             if (raw.isNullOrBlank()) return EdgeConfig()
++             return runCatching {
++@@ -328,6 +447,22 @@ data class EdgeConfig(
 +                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
 +                     disableInLandscape = obj.optBoolean("disableInLandscape", true),
 +                     showActionBadge = obj.optBoolean("showActionBadge", false),
@@ -2272,6 +3536,54 @@ index 0000000..97fff4b
 +                     leftHandle = HandleConfig.fromJsonObject(
 +                         obj.optJSONObject("leftHandle"),
 +                         HandleConfig.defaultLeft(),
++@@ -337,6 +472,10 @@ data class EdgeConfig(
++                         HandleConfig.defaultRight(),
++                     ),
++                     appRules = parsedRules,
+++                    templates = parseTemplates(obj.optJSONArray("templates")),
+++                    customGamePackages = parseStringSet(obj.optJSONArray("customGames")),
+++                    gameTemplateId = obj.optString("gameTemplateId", "").trim().takeIf { it.isNotEmpty() },
+++                    gameRule = AppRule.fromJsonObject(obj.optJSONObject("gameRule")),
++                 ).sanitized()
++             }.getOrElse { EdgeConfig() }
++         }
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt
++index f75dd42..2f68474 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/core/config/EdgeConfigResolver.kt
++@@ -16,16 +16,24 @@ data class ResolvedEdgeConfig(
++  */
++ object EdgeConfigResolver {
++ 
++-    fun resolve(globalConfig: EdgeConfig, foregroundPackage: String?): ResolvedEdgeConfig {
++-        if (globalConfig.appRules.isEmpty() || foregroundPackage.isNullOrBlank()) {
++-            return ResolvedEdgeConfig(
++-                config = globalConfig,
++-                isAppDisabled = false,
++-                matchedPackage = null,
++-            )
+++    fun resolve(
+++        globalConfig: EdgeConfig,
+++        foregroundPackage: String?,
+++        systemIsGame: Boolean = false,
+++    ): ResolvedEdgeConfig {
+++        if (foregroundPackage.isNullOrBlank()) {
+++            return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)
++         }
++ 
++-        val rule = globalConfig.appRules[foregroundPackage]
+++        // Explicit per-app rule wins; games fall back to the game template when one is chosen.
+++        val explicit = globalConfig.appRules[foregroundPackage]
+++        val rule = explicit ?: run {
+++            if (!globalConfig.isGamePackage(foregroundPackage, systemIsGame)) return@run null
+++            globalConfig.gameRule ?: globalConfig.templateById(globalConfig.gameTemplateId)?.rule
+++        }
+++        if (rule == null && explicit == null && globalConfig.appRules.isEmpty()) {
+++            return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)
+++        }
++         if (rule == null || rule.mode == AppRuleMode.INHERIT) {
++             return ResolvedEdgeConfig(
++                 config = globalConfig,
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/core/gesture/EdgeHitTest.kt b/app/src/main/java/com/ziadzero/hyperedge/core/gesture/EdgeHitTest.kt
 +index 0c54d2a..47a9af7 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/core/gesture/EdgeHitTest.kt
@@ -2424,8 +3736,74 @@ index 0000000..97fff4b
 +     SCREEN_OFF("screen_off"),
 +     SCREENSHOT("screenshot"),
 +     LAUNCH_APP("launch_app"),
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
++index 9833991..740c566 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
++@@ -79,7 +79,15 @@ fun AppRuleEditorScreen(
++     val storedRule = globalConfig.ruleFor(target.packageName) ?: AppRule(mode = AppRuleMode.INHERIT)
++ 
++     // Keep CUSTOM tab selected locally even before the first override is chosen.
++-    var activeMode by remember(target.packageName) { mutableStateOf(storedRule.mode) }
+++    val gameTemplate = if (target.isGame) globalConfig.templateById(globalConfig.gameTemplateId) else null
+++    val gameTemplateDrives = gameTemplate != null &&
+++        (storedRule.mode == AppRuleMode.INHERIT ||
+++            storedRule.copy(templateId = null).sanitized() == gameTemplate.rule.copy(templateId = null).sanitized())
+++    // A template-driven game opens on "follow the template" instead of looking like the user had
+++    // already picked Custom.
+++    var activeMode by remember(target.packageName, gameTemplateDrives) {
+++        mutableStateOf(if (gameTemplateDrives) AppRuleMode.INHERIT else storedRule.mode)
+++    }
++     val workingRule = if (activeMode == AppRuleMode.CUSTOM && storedRule.mode != AppRuleMode.CUSTOM) {
++         AppRule(mode = AppRuleMode.CUSTOM)
++     } else {
++@@ -180,6 +188,31 @@ fun AppRuleEditorScreen(
++             }
++         }
++ 
+++        if (gameTemplateDrives) {
+++            Surface(
+++                shape = RoundedCornerShape(16.dp),
+++                color = primary.copy(alpha = if (hyper.isDark) 0.16f else 0.09f),
+++                border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
+++                modifier = Modifier.fillMaxWidth(),
+++            ) {
+++                Column(
+++                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+++                    verticalArrangement = Arrangement.spacedBy(6.dp),
+++                ) {
+++                    Text(
+++                        text = stringResource(R.string.per_app_game_template_active, gameTemplate!!.name),
+++                        style = MaterialTheme.typography.bodyMedium,
+++                        color = primary,
+++                    )
+++                    Text(
+++                        text = stringResource(R.string.per_app_game_template_hint),
+++                        style = MaterialTheme.typography.bodySmall,
+++                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+++                    )
+++                }
+++            }
+++        }
+++
++         HyperSection(title = stringResource(R.string.per_app_mode_section)) {
++             Row(
++                 modifier = Modifier
++@@ -188,7 +221,11 @@ fun AppRuleEditorScreen(
++                 horizontalArrangement = Arrangement.spacedBy(8.dp),
++             ) {
++                 ModeOptionPill(
++-                    label = stringResource(R.string.per_app_mode_inherit),
+++                    label = if (gameTemplateDrives) {
+++                        stringResource(R.string.per_app_mode_game_template)
+++                    } else {
+++                        stringResource(R.string.per_app_mode_inherit)
+++                    },
++                     selected = activeMode == AppRuleMode.INHERIT,
++                     accent = primary,
++                     onClick = {
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
-+index dcc0308..69f9ad8 100644
++index dcc0308..b07e420 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 ++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/EdgeSettingsScreen.kt
 +@@ -33,6 +33,7 @@ import androidx.compose.runtime.CompositionLocalProvider
@@ -2436,7 +3814,26 @@ index 0000000..97fff4b
 + import androidx.compose.runtime.setValue
 + import androidx.compose.ui.Modifier
 + import androidx.compose.ui.graphics.Color
-+@@ -101,11 +102,11 @@ fun EdgeSettingsScreen(
++@@ -70,12 +71,18 @@ import com.ziadzero.hyperedge.ui.components.SettingsHeaderBar
++ import com.ziadzero.hyperedge.ui.components.UpdateAvailableBanner
++ import kotlin.math.roundToInt
++ 
+++private const val TEMPLATE_PSEUDO_PREFIX = "__tpl__"
+++private const val GAME_PSEUDO_PACKAGE = "__game_mode__"
+++
++ private enum class ScreenPage {
++     MAIN,
++     INFO,
++     DIAGNOSTICS,
++     PER_APP_RULES,
++     APP_RULE_EDITOR,
+++    TEMPLATE_LIST,
+++    TEMPLATE_EDITOR,
+++    GAME_MODE_EDITOR,
++ }
++ 
++ @Composable
++@@ -101,16 +108,20 @@ fun EdgeSettingsScreen(
 +     onToggleAutoUpdate: (Boolean) -> Unit,
 +     onToggleBetaUpdates: (Boolean) -> Unit,
 + ) {
@@ -2446,12 +3843,104 @@ index 0000000..97fff4b
 +     var editingAppTarget by remember { mutableStateOf<AppRuleTarget?>(null) }
 +-    var showRestartDialog by remember { mutableStateOf(false) }
 +-    var showResetDialog by remember { mutableStateOf(false) }
+++    var editingTemplateId by remember { mutableStateOf<String?>(null) }
 ++    var showRestartDialog by rememberSaveable { mutableStateOf(false) }
 ++    var showResetDialog by rememberSaveable { mutableStateOf(false) }
 +     var inspectingUpdate by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
 + 
 +     BackHandler(enabled = currentPage != ScreenPage.MAIN) {
-+@@ -391,13 +392,14 @@ private fun MainSettingsContent(
++         currentPage = when (currentPage) {
++             ScreenPage.APP_RULE_EDITOR -> ScreenPage.PER_APP_RULES
+++            ScreenPage.TEMPLATE_EDITOR -> ScreenPage.TEMPLATE_LIST
+++            ScreenPage.GAME_MODE_EDITOR -> ScreenPage.TEMPLATE_LIST
+++            ScreenPage.TEMPLATE_LIST -> ScreenPage.PER_APP_RULES
++             ScreenPage.PER_APP_RULES -> ScreenPage.MAIN
++             ScreenPage.DIAGNOSTICS -> diagnosticsReturnTo
++             ScreenPage.INFO -> ScreenPage.MAIN
++@@ -184,12 +195,82 @@ fun EdgeSettingsScreen(
++             ScreenPage.PER_APP_RULES -> PerAppRulesScreen(
++                 config = config,
++                 onBack = { currentPage = ScreenPage.MAIN },
+++                onConfigChange = onConfigChange,
+++                onOpenTemplates = { currentPage = ScreenPage.TEMPLATE_LIST },
++                 onSelectApp = { target ->
++                     editingAppTarget = target
++                     currentPage = ScreenPage.APP_RULE_EDITOR
++                 },
++             )
++ 
+++            ScreenPage.TEMPLATE_LIST -> TemplateListScreen(
+++                config = config,
+++                onBack = { currentPage = ScreenPage.PER_APP_RULES },
+++                onConfigChange = onConfigChange,
+++                onEditTemplate = { id ->
+++                    editingTemplateId = id
+++                    currentPage = ScreenPage.TEMPLATE_EDITOR
+++                },
+++                onEditGameMode = { currentPage = ScreenPage.GAME_MODE_EDITOR },
+++            )
+++
+++            ScreenPage.TEMPLATE_EDITOR -> {
+++                val template = config.templateById(editingTemplateId)
+++                if (template != null) {
+++                    AppRuleEditorScreen(
+++                        target = AppRuleTarget(
+++                            packageName = TEMPLATE_PSEUDO_PREFIX + template.id,
+++                            label = template.name,
+++                            icon = null,
+++                            isGame = false,
+++                        ),
+++                        globalConfig = config.copy(
+++                            appRules = config.appRules + (TEMPLATE_PSEUDO_PREFIX + template.id to template.rule),
+++                        ),
+++                        onUpdateRule = { newRule ->
+++                            onConfigChange(
+++                                config.withTemplateRule(
+++                                    template.id,
+++                                    newRule ?: com.ziadzero.hyperedge.core.config.AppRule(
+++                                        mode = com.ziadzero.hyperedge.core.config.AppRuleMode.INHERIT,
+++                                    ),
+++                                ),
+++                            )
+++                        },
+++                        onBack = { currentPage = ScreenPage.TEMPLATE_LIST },
+++                    )
+++                } else {
+++                    currentPage = ScreenPage.TEMPLATE_LIST
+++                }
+++            }
+++
+++            ScreenPage.GAME_MODE_EDITOR -> AppRuleEditorScreen(
+++                target = AppRuleTarget(
+++                    packageName = GAME_PSEUDO_PACKAGE,
+++                    label = stringResource(R.string.template_game_mode),
+++                    icon = null,
+++                    isGame = false,
+++                ),
+++                globalConfig = config.copy(
+++                    appRules = config.appRules + (
+++                        GAME_PSEUDO_PACKAGE to (config.gameRule
+++                            ?: com.ziadzero.hyperedge.core.config.AppRule(
+++                                mode = com.ziadzero.hyperedge.core.config.AppRuleMode.CUSTOM,
+++                            ))
+++                        ),
+++                ),
+++                onUpdateRule = { newRule ->
+++                    onConfigChange(
+++                        config.copy(
+++                            gameRule = newRule ?: com.ziadzero.hyperedge.core.config.AppRule(
+++                                mode = com.ziadzero.hyperedge.core.config.AppRuleMode.INHERIT,
+++                            ),
+++                        ),
+++                    )
+++                },
+++                onBack = { currentPage = ScreenPage.TEMPLATE_LIST },
+++            )
+++
++             ScreenPage.APP_RULE_EDITOR -> {
++                 val target = editingAppTarget
++                 if (target != null) {
++@@ -391,13 +472,14 @@ private fun MainSettingsContent(
 +     onInspectUpdate: (UpdateReleaseInfo) -> Unit,
 +     onDismissUpdate: (String) -> Unit,
 + ) {
@@ -2471,7 +3960,7 @@ index 0000000..97fff4b
 + 
 +     val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
 + 
-+@@ -405,6 +407,21 @@ private fun MainSettingsContent(
++@@ -405,6 +487,21 @@ private fun MainSettingsContent(
 +     val defaultConfig = remember { EdgeConfig() }
 +     val primary = MaterialTheme.colorScheme.primary
 +     val activeHandle = config.handleFor(selectedSide)
@@ -2493,7 +3982,7 @@ index 0000000..97fff4b
 +     val updateActiveHandle: ((HandleConfig) -> HandleConfig) -> Unit = { transform ->
 +         val updated = transform(activeHandle)
 +         onConfigChange(
-+@@ -478,7 +495,7 @@ private fun MainSettingsContent(
++@@ -478,7 +575,7 @@ private fun MainSettingsContent(
 +             )
 + 
 +             InteractivePhonePreview(
@@ -2502,7 +3991,7 @@ index 0000000..97fff4b
 +                 selectedSide = selectedSide,
 +                 selectedLength = activeLength,
 +                 onSelectSide = { selectedSide = it },
-+@@ -497,7 +514,11 @@ private fun MainSettingsContent(
++@@ -497,7 +594,11 @@ private fun MainSettingsContent(
 +                 icon = HyperIcons.Ruler,
 +                 iconTint = primary,
 +                 title = stringResource(R.string.section_dimensions),
@@ -2515,7 +4004,7 @@ index 0000000..97fff4b
 +                 expanded = dimensionsExpanded,
 +                 onToggleExpand = { dimensionsExpanded = !dimensionsExpanded },
 +                 enabled = config.masterEnabled && activeHandle.enabled,
-+@@ -510,7 +531,10 @@ private fun MainSettingsContent(
++@@ -510,7 +611,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultHandle.widthDp,
 +                     valueRange = 12f..48f,
 +                     enabled = dimEnabled,
@@ -2527,7 +4016,7 @@ index 0000000..97fff4b
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
 +                     },
-+@@ -522,7 +546,10 @@ private fun MainSettingsContent(
++@@ -522,7 +626,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultHandle.heightPercent,
 +                     valueRange = 18f..90f,
 +                     enabled = dimEnabled,
@@ -2539,7 +4028,7 @@ index 0000000..97fff4b
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
 +                     },
-+@@ -534,11 +561,83 @@ private fun MainSettingsContent(
++@@ -534,11 +641,83 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultHandle.positionPercent,
 +                     valueRange = 10f..90f,
 +                     enabled = dimEnabled,
@@ -2624,7 +4113,7 @@ index 0000000..97fff4b
 +                 HyperSliderRow(
 +                     label = stringResource(R.string.slider_alpha),
 +                     valueText = "${(activeHandle.alpha * 100).roundToInt()}%",
-+@@ -547,7 +646,10 @@ private fun MainSettingsContent(
++@@ -547,7 +726,10 @@ private fun MainSettingsContent(
 +                     valueRange = 0f..0.75f,
 +                     resetTolerance = 0.01f,
 +                     enabled = dimEnabled,
@@ -2636,7 +4125,7 @@ index 0000000..97fff4b
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.HANDLE_DIMENSIONS else PreviewOverlayMode.NONE
 +                     },
-+@@ -578,7 +680,10 @@ private fun MainSettingsContent(
++@@ -578,7 +760,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultConfig.triggerDistancePercent,
 +                     valueRange = 8f..45f,
 +                     enabled = config.masterEnabled,
@@ -2648,7 +4137,7 @@ index 0000000..97fff4b
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.SHORT_SWIPE_DISTANCE else PreviewOverlayMode.NONE
 +                     },
-+@@ -595,7 +700,71 @@ private fun MainSettingsContent(
++@@ -595,7 +780,71 @@ private fun MainSettingsContent(
 +                         defaultValue = defaultConfig.longSwipeDistancePercent,
 +                         valueRange = 20f..80f,
 +                         enabled = config.masterEnabled,
@@ -2721,7 +4210,7 @@ index 0000000..97fff4b
 +                         onDragStateChange = {
 +                             previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
 +                         },
-+@@ -608,7 +777,10 @@ private fun MainSettingsContent(
++@@ -608,7 +857,10 @@ private fun MainSettingsContent(
 +                     defaultValue = defaultConfig.diagonalAngleDeg,
 +                     valueRange = 15f..65f,
 +                     enabled = config.masterEnabled,
@@ -2733,7 +4222,7 @@ index 0000000..97fff4b
 +                     onDragStateChange = {
 +                         previewMode = if (it) PreviewOverlayMode.DIAGONAL_ANGLE else PreviewOverlayMode.NONE
 +                     },
-+@@ -655,7 +827,7 @@ private fun MainSettingsContent(
++@@ -655,7 +907,7 @@ private fun MainSettingsContent(
 +         }
 + 
 +         EdgePreviewOverlay(
@@ -2742,6 +4231,442 @@ index 0000000..97fff4b
 +             highlightedSide = selectedSide,
 +             mode = previewMode,
 +             modifier = Modifier.fillMaxSize(),
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
++index 7d95eb4..55c91cc 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
++@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
++ import androidx.compose.foundation.Image
++ import androidx.compose.foundation.background
++ import androidx.compose.foundation.clickable
+++import androidx.compose.foundation.combinedClickable
++ import androidx.compose.foundation.layout.Arrangement
++ import androidx.compose.foundation.layout.Box
++ import androidx.compose.foundation.layout.Column
++@@ -28,8 +29,10 @@ import androidx.compose.foundation.text.BasicTextField
++ import androidx.compose.material3.CircularProgressIndicator
++ import androidx.compose.material3.Icon
++ import androidx.compose.material3.MaterialTheme
+++import androidx.compose.material3.AlertDialog
++ import androidx.compose.material3.Surface
++ import androidx.compose.material3.Text
+++import androidx.compose.material3.TextButton
++ import androidx.compose.runtime.Composable
++ import androidx.compose.runtime.LaunchedEffect
++ import androidx.compose.runtime.getValue
++@@ -53,6 +56,7 @@ import com.ziadzero.hyperedge.R
++ import com.ziadzero.hyperedge.core.config.AppRule
++ import com.ziadzero.hyperedge.core.config.AppRuleMode
++ import com.ziadzero.hyperedge.core.config.EdgeConfig
+++import com.ziadzero.hyperedge.core.config.RuleTemplate
++ import com.ziadzero.hyperedge.core.config.EdgePrefs
++ import com.ziadzero.hyperedge.ui.components.HyperIconBadge
++ import com.ziadzero.hyperedge.ui.components.HyperIcons
++@@ -78,6 +82,8 @@ fun PerAppRulesScreen(
++     config: EdgeConfig,
++     onBack: () -> Unit,
++     onSelectApp: (AppRuleTarget) -> Unit,
+++    onConfigChange: (EdgeConfig) -> Unit = {},
+++    onOpenTemplates: () -> Unit = {},
++ ) {
++     val context = LocalContext.current
++     val hyper = LocalHyperColors.current
++@@ -85,6 +91,10 @@ fun PerAppRulesScreen(
++ 
++     var query by remember { mutableStateOf("") }
++     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
+++    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+++    var showTemplateSheet by remember { mutableStateOf(false) }
+++    var namingTemplate by remember { mutableStateOf(false) }
+++    var templateNameInput by remember { mutableStateOf("") }
++     var apps by remember { mutableStateOf<List<AppRuleTarget>?>(null) }
++ 
++     LaunchedEffect(config.appRules.keys.toSet()) {
++@@ -107,12 +117,16 @@ fun PerAppRulesScreen(
++                     val bmp = runCatching {
++                         ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap()
++                     }.getOrNull()
+++                    // Resolve the game flag from the package record, not the launcher entry:
+++                    // the launcher's ApplicationInfo can miss FLAG_IS_GAME, which made the list and
+++                    // the hooked process disagree about which apps the game template covers.
+++                    val sysAi = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: ai
++                     result.add(
++                         AppRuleTarget(
++                             packageName = pkg,
++                             label = label,
++                             icon = bmp,
++-                            isGame = isGameAppInfo(ai),
+++                            isGame = isGameAppInfo(sysAi),
++                         )
++                     )
++                 }
++@@ -141,14 +155,16 @@ fun PerAppRulesScreen(
++         apps = loaded
++     }
++ 
++-    val filteredApps = remember(apps, query, filterTab, config.appRules) {
+++    val defaultTemplateNameFallback = stringResource(R.string.template_default_name)
+++
+++    val filteredApps = remember(apps, query, filterTab, config.appRules, config.customGamePackages) {
++         val list = apps ?: return@remember emptyList()
++         val q = query.trim()
++         list.filter { entry ->
++             val rule = config.appRules[entry.packageName]
++             val passesTab = when (filterTab) {
++                 AppFilterTab.ALL -> true
++-                AppFilterTab.GAMES -> entry.isGame
+++                AppFilterTab.GAMES -> config.isGamePackage(entry.packageName, entry.isGame)
++                 AppFilterTab.CONFIGURED -> rule != null && !rule.isEffectiveNoOp()
++             }
++             val passesQuery = q.isEmpty() ||
++@@ -203,6 +219,11 @@ fun PerAppRulesScreen(
++                 color = MaterialTheme.colorScheme.onBackground,
++                 modifier = Modifier.weight(1f),
++             )
+++            FilterChipPill(
+++                label = stringResource(R.string.template_title_row, config.templates.size),
+++                selected = selection.isNotEmpty(),
+++                onClick = { onOpenTemplates() },
+++            )
++         }
++ 
++         Surface(
++@@ -301,6 +322,36 @@ fun PerAppRulesScreen(
++                 )
++             }
++         } else {
+++            if (selection.isNotEmpty()) {
+++                Surface(
+++                    shape = RoundedCornerShape(16.dp),
+++                    color = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f),
+++                    border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
+++                    modifier = Modifier.fillMaxWidth(),
+++                ) {
+++                    Row(
+++                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+++                        verticalAlignment = Alignment.CenterVertically,
+++                    ) {
+++                        Text(
+++                            text = stringResource(R.string.template_selected_count, selection.size),
+++                            style = MaterialTheme.typography.labelLarge,
+++                            color = primary,
+++                            modifier = Modifier.weight(1f),
+++                        )
+++                        Text(
+++                            text = stringResource(R.string.action_cancel),
+++                            style = MaterialTheme.typography.labelLarge,
+++                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+++                            modifier = Modifier
+++                                .clip(RoundedCornerShape(10.dp))
+++                                .clickable { selection = emptySet() }
+++                                .padding(horizontal = 10.dp, vertical = 6.dp),
+++                        )
+++                    }
+++                }
+++            }
+++
++             LazyColumn(
++                 modifier = Modifier
++                     .fillMaxWidth()
++@@ -309,15 +360,223 @@ fun PerAppRulesScreen(
++                 verticalArrangement = Arrangement.spacedBy(8.dp),
++             ) {
++                 items(filteredApps, key = { it.packageName }) { entry ->
+++                    val isSelected = selection.contains(entry.packageName)
+++                    val entryRule = config.appRules[entry.packageName]
+++                    val entryIsGame = config.isGamePackage(entry.packageName, entry.isGame)
+++                    val gameTemplate = config.templateById(config.gameTemplateId)
+++                    val gameTemplateName = if (entryIsGame && gameTemplate != null && isCoveredByTemplate(entryRule, gameTemplate)) {
+++                        gameTemplate.name
+++                    } else {
+++                        null
+++                    }
++                     PerAppRow(
++                         entry = entry,
++-                        rule = config.appRules[entry.packageName],
++-                        onClick = { onSelectApp(entry) },
+++                        rule = entryRule,
+++                        isGame = entryIsGame,
+++                        gameTemplateName = gameTemplateName,
+++                        selected = isSelected,
+++                        selecting = selection.isNotEmpty(),
+++                        onClick = {
+++                            if (selection.isEmpty()) {
+++                                onSelectApp(entry)
+++                            } else {
+++                                selection = if (isSelected) selection - entry.packageName else selection + entry.packageName
+++                            }
+++                        },
+++                        onLongClick = {
+++                            selection = if (isSelected) selection - entry.packageName else selection + entry.packageName
+++                        },
++                     )
++                 }
++             }
++         }
++     }
+++
+++    if (namingTemplate) {
+++        AlertDialog(
+++            onDismissRequest = { namingTemplate = false },
+++            title = { Text(stringResource(R.string.template_name_title)) },
+++            text = {
+++                BasicTextField(
+++                    value = templateNameInput,
+++                    onValueChange = { templateNameInput = it.take(24) },
+++                    singleLine = true,
+++                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+++                        color = MaterialTheme.colorScheme.onSurface,
+++                    ),
+++                    decorationBox = { inner ->
+++                        Surface(
+++                            shape = RoundedCornerShape(10.dp),
+++                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+++                            modifier = Modifier.fillMaxWidth(),
+++                        ) {
+++                            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+++                                if (templateNameInput.isEmpty()) {
+++                                    Text(
+++                                        text = stringResource(R.string.template_name_hint),
+++                                        style = MaterialTheme.typography.bodyMedium,
+++                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+++                                    )
+++                                }
+++                                inner()
+++                            }
+++                        }
+++                    },
+++                    modifier = Modifier.fillMaxWidth(),
+++                )
+++            },
+++            confirmButton = {
+++                TextButton(
+++                    onClick = {
+++                        val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
+++                        if (seed != null) {
+++                            val name = templateNameInput.trim()
+++                                .ifEmpty { defaultTemplateNameFallback }
+++                            onConfigChange(config.saveTemplate(name, seed).first)
+++                        }
+++                        namingTemplate = false
+++                    },
+++                ) { Text(stringResource(R.string.template_create)) }
+++            },
+++            dismissButton = {
+++                TextButton(onClick = { namingTemplate = false }) {
+++                    Text(stringResource(R.string.action_cancel))
+++                }
+++            },
+++        )
+++    }
+++
+++    if (showTemplateSheet) {
+++        TemplateSheet(
+++            config = config,
+++            selectedCount = selection.size,
+++            onDismiss = { showTemplateSheet = false },
+++            onApply = { templateId ->
+++                if (selection.isNotEmpty()) {
+++                    onConfigChange(config.applyTemplate(templateId, selection))
+++                    selection = emptySet()
+++                }
+++                showTemplateSheet = false
+++            },
+++            onDelete = { templateId ->
+++                onConfigChange(config.deleteTemplate(templateId))
+++            },
+++            onCreateFrom = {
+++                // Seed a template from the first selected app that already has a rule.
+++                val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
+++                if (seed != null) {
+++                    templateNameInput = ""
+++                    namingTemplate = true
+++                }
+++            },
+++            onMarkGames = {
+++                var next = config
+++                for (pkg in selection) next = next.setCustomGamePackage(pkg, true)
+++                onConfigChange(next)
+++                selection = emptySet()
+++                showTemplateSheet = false
+++            },
+++            onSetGameTemplate = { templateId ->
+++                onConfigChange(config.copy(gameTemplateId = templateId))
+++            },
+++        )
+++    }
+++}
+++
+++@Composable
+++private fun TemplateSheet(
+++    config: EdgeConfig,
+++    selectedCount: Int,
+++    onDismiss: () -> Unit,
+++    onApply: (String) -> Unit,
+++    onDelete: (String) -> Unit,
+++    onCreateFrom: (String) -> Unit,
+++    onMarkGames: () -> Unit,
+++    onSetGameTemplate: (String?) -> Unit,
+++) {
+++    val defaultTemplateName = stringResource(R.string.template_default_name)
+++    AlertDialog(
+++        onDismissRequest = onDismiss,
+++        title = { Text(stringResource(R.string.template_title)) },
+++        text = {
+++            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+++                if (selectedCount > 0) {
+++                    Text(
+++                        text = stringResource(R.string.template_selected_count, selectedCount),
+++                        style = MaterialTheme.typography.bodySmall,
+++                    )
+++                    Text(
+++                        text = stringResource(R.string.template_mark_games),
+++                        style = MaterialTheme.typography.labelLarge,
+++                        color = MaterialTheme.colorScheme.primary,
+++                        modifier = Modifier
+++                            .clip(RoundedCornerShape(10.dp))
+++                            .clickable(onClick = onMarkGames)
+++                            .padding(vertical = 6.dp),
+++                    )
+++                }
+++                if (config.templates.isEmpty()) {
+++                    Text(
+++                        text = stringResource(R.string.template_empty),
+++                        style = MaterialTheme.typography.bodySmall,
+++                    )
+++                } else {
+++                    for (t in config.templates) {
+++                        Row(
+++                            modifier = Modifier
+++                                .fillMaxWidth()
+++                                .clip(RoundedCornerShape(10.dp))
+++                                .clickable { onApply(t.id) }
+++                                .padding(vertical = 8.dp),
+++                            verticalAlignment = Alignment.CenterVertically,
+++                        ) {
+++                            Text(
+++                                text = t.name,
+++                                style = MaterialTheme.typography.bodyMedium,
+++                                modifier = Modifier.weight(1f),
+++                            )
+++                            Text(
+++                                text = if (config.gameTemplateId == t.id) {
+++                                    stringResource(R.string.template_game_active)
+++                                } else {
+++                                    stringResource(R.string.template_set_game)
+++                                },
+++                                style = MaterialTheme.typography.labelSmall,
+++                                color = MaterialTheme.colorScheme.primary,
+++                                modifier = Modifier
+++                                    .clip(RoundedCornerShape(8.dp))
+++                                    .clickable { onSetGameTemplate(if (config.gameTemplateId == t.id) null else t.id) }
+++                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+++                            )
+++                            Text(
+++                                text = stringResource(R.string.template_delete),
+++                                style = MaterialTheme.typography.labelSmall,
+++                                color = MaterialTheme.colorScheme.error,
+++                                modifier = Modifier
+++                                    .clip(RoundedCornerShape(8.dp))
+++                                    .clickable { onDelete(t.id) }
+++                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+++                            )
+++                        }
+++                    }
+++                }
+++                if (selectedCount > 0) {
+++                    Text(
+++                        text = stringResource(R.string.template_save_from_selection),
+++                        style = MaterialTheme.typography.labelLarge,
+++                        color = MaterialTheme.colorScheme.primary,
+++                        modifier = Modifier
+++                            .clip(RoundedCornerShape(10.dp))
+++                            .clickable { onCreateFrom(defaultTemplateName) }
+++                            .padding(vertical = 6.dp),
+++                    )
+++                }
+++            }
+++        },
+++        confirmButton = {
+++            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+++        },
+++    )
++ }
++ 
++ @Composable
++@@ -352,7 +611,12 @@ private fun FilterChipPill(
++ private fun PerAppRow(
++     entry: AppRuleTarget,
++     rule: AppRule?,
+++    isGame: Boolean = entry.isGame,
+++    gameTemplateName: String? = null,
+++    selected: Boolean = false,
+++    selecting: Boolean = false,
++     onClick: () -> Unit,
+++    onLongClick: () -> Unit = {},
++ ) {
++     val hyper = LocalHyperColors.current
++     val primary = MaterialTheme.colorScheme.primary
++@@ -362,6 +626,12 @@ private fun PerAppRow(
++     val statusColor: Color
++     val statusBg: Color
++     when {
+++        rule?.mode != AppRuleMode.CUSTOM && rule?.mode != AppRuleMode.DISABLE &&
+++            gameTemplateName != null -> {
+++            statusText = stringResource(R.string.per_app_status_game_template, gameTemplateName)
+++            statusColor = primary
+++            statusBg = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f)
+++        }
++         rule?.mode == AppRuleMode.DISABLE -> {
++             statusText = stringResource(R.string.per_app_status_disabled)
++             statusColor = errorColor
++@@ -381,12 +651,12 @@ private fun PerAppRow(
++ 
++     Surface(
++         shape = RoundedCornerShape(18.dp),
++-        color = MaterialTheme.colorScheme.surface,
++-        border = BorderStroke(0.75.dp, hyper.cardBorder),
+++        color = if (selected) primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+++        border = BorderStroke(if (selected) 1.dp else 0.75.dp, if (selected) primary else hyper.cardBorder),
++         modifier = Modifier
++             .fillMaxWidth()
++             .clip(RoundedCornerShape(18.dp))
++-            .clickable(onClick = onClick),
+++            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
++     ) {
++         Row(
++             modifier = Modifier
++@@ -421,7 +691,7 @@ private fun PerAppRow(
++                         overflow = TextOverflow.Ellipsis,
++                         modifier = Modifier.weight(1f, fill = false),
++                     )
++-                    if (entry.isGame) {
+++                    if (isGame) {
++                         Spacer(Modifier.width(6.dp))
++                         Surface(
++                             shape = CircleShape,
++@@ -461,6 +731,21 @@ private fun PerAppRow(
++ }
++ 
++ @Suppress("DEPRECATION")
+++/**
+++ * A game is shown as running the game template when it has no rule of its own, was applied from
+++ * that template, or - the case that confused the list - carries a hand-made rule whose content is
+++ * exactly what the template now holds (it is the template's source).
+++ */
+++private fun isCoveredByTemplate(rule: AppRule?, template: RuleTemplate): Boolean {
+++    if (rule == null || rule.mode == AppRuleMode.INHERIT) return true
+++    if (rule.mode == AppRuleMode.DISABLE) return false
+++    if (rule.templateId == template.id) return true
+++    // Compare normalized copies: the stored rule may hold values the template sanitized away.
+++    val a = rule.copy(templateId = null).sanitized()
+++    val b = template.rule.copy(templateId = null).sanitized()
+++    return a == b
+++}
+++
++ private fun isGameAppInfo(ai: ApplicationInfo): Boolean {
++     return (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
++         ai.category == ApplicationInfo.CATEGORY_GAME
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
 +index 11d5dfb..e30a699 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/ui/components/ActionMetadata.kt
@@ -3278,18 +5203,21 @@ index 0000000..97fff4b
 +                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)
 +                 EdgeAction.LAUNCH_APP -> PanelController.runAfterCollapse(mainHandler) {
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
-+index 8e486e2..cb97047 100644
++index 8e486e2..870f4c2 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
 ++++ b/app/src/main/java/com/ziadzero/hyperedge/xposed/systemui/SystemUiGestureStubHost.kt
-+@@ -2,6 +2,7 @@ package com.ziadzero.hyperedge.xposed.systemui
++@@ -2,8 +2,10 @@ package com.ziadzero.hyperedge.xposed.systemui
 + 
 + import android.app.KeyguardManager
 + import android.content.BroadcastReceiver
 ++import android.content.ComponentCallbacks
 + import android.content.Context
 + import android.content.Intent
+++import android.content.pm.ApplicationInfo
 + import android.content.IntentFilter
-+@@ -16,6 +17,8 @@ import android.os.IBinder
++ import android.content.res.Configuration
++ import android.database.ContentObserver
++@@ -16,6 +18,8 @@ import android.os.IBinder
 + import android.os.Looper
 + import android.os.Parcel
 + import android.provider.Settings
@@ -3298,7 +5226,7 @@ index 0000000..97fff4b
 + import android.view.Display
 + import android.view.Gravity
 + import android.view.MotionEvent
-+@@ -68,6 +71,9 @@ internal object SystemUiGestureStubHost {
++@@ -68,6 +72,9 @@ internal object SystemUiGestureStubHost {
 +     private val loggedFirstTouch = AtomicBoolean(false)
 +     private val exclusionLock = Any()
 + 
@@ -3308,7 +5236,7 @@ index 0000000..97fff4b
 +     @Volatile private var appContextRef: Context? = null
 +     @Volatile private var windowManager: WindowManager? = null
 +     @Volatile private var keyguardManager: KeyguardManager? = null
-+@@ -79,6 +85,14 @@ internal object SystemUiGestureStubHost {
++@@ -79,6 +86,15 @@ internal object SystemUiGestureStubHost {
 +     @Volatile private var currentForegroundPackage: String? = null
 +     @Volatile private var cachedGlobalConfig: EdgeConfig? = null
 +     @Volatile private var cachedFgKey: String? = "__unset__"
@@ -3316,6 +5244,7 @@ index 0000000..97fff4b
 ++    @Volatile private var lastTouchRawX: Float = 0f
 ++    @Volatile private var displayListener: DisplayManager.DisplayListener? = null
 ++    @Volatile private var activeDisplaySignature: String = ""
+++    private val gameFlagCache = HashMap<String, Boolean>()
 ++    /** One stub pair per ON display, so folding never has to migrate a window between panels. */
 ++    private val allStubViews = ArrayList<Pair<EdgeStubWindowView, EdgeStubWindowView>>()
 ++    private var configCallbacks: ComponentCallbacks? = null
@@ -3323,7 +5252,7 @@ index 0000000..97fff4b
 +     @Volatile private var cachedResolvedConfig: ResolvedEdgeConfig = ResolvedEdgeConfig(EdgeConfig(), false, null)
 + 
 +     private var activeStreamConfig: EdgeConfig = EdgeConfig()
-+@@ -110,7 +124,7 @@ internal object SystemUiGestureStubHost {
++@@ -110,7 +126,7 @@ internal object SystemUiGestureStubHost {
 + 
 +             override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
 +                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
@@ -3332,7 +5261,7 @@ index 0000000..97fff4b
 +             }
 + 
 +             override fun onHapticReady(anchorView: View?) {
-+@@ -132,7 +146,9 @@ internal object SystemUiGestureStubHost {
++@@ -132,7 +148,9 @@ internal object SystemUiGestureStubHost {
 + 
 +         val runStart = Runnable {
 +             EdgeLog.safeRun("SystemUiGestureStubHost.start") {
@@ -3343,7 +5272,7 @@ index 0000000..97fff4b
 +                 if (wm == null) {
 +                     started.set(false)
 +                     return@safeRun
-+@@ -146,16 +162,18 @@ internal object SystemUiGestureStubHost {
++@@ -146,16 +164,18 @@ internal object SystemUiGestureStubHost {
 +                 val initialResolved = resolveCurrent(initialGlobal).config
 +                 session.attachOverlays(ctx, wm, initialResolved, preferDisplayOverlay = true)
 + 
@@ -3368,7 +5297,7 @@ index 0000000..97fff4b
 + 
 +                 ConfigBridge.registerListener { newConfig ->
 +                     ForegroundAppTracker.syncEnabled(ctx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
-+@@ -196,16 +214,22 @@ internal object SystemUiGestureStubHost {
++@@ -196,16 +216,22 @@ internal object SystemUiGestureStubHost {
 +                 }
 +                 systemStateReceiver = null
 +                 navObserver = null
@@ -3397,7 +5326,7 @@ index 0000000..97fff4b
 +                 windowManager = null
 +                 keyguardManager = null
 +                 loggedFirstTouch.set(false)
-+@@ -228,6 +252,133 @@ internal object SystemUiGestureStubHost {
++@@ -228,6 +254,133 @@ internal object SystemUiGestureStubHost {
 +         }
 +     }
 + 
@@ -3531,7 +5460,7 @@ index 0000000..97fff4b
 +     private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
 +         val cfg = resolveCurrent(ConfigBridge.currentConfig).config
 +         val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
-+@@ -283,13 +434,30 @@ internal object SystemUiGestureStubHost {
++@@ -283,13 +436,30 @@ internal object SystemUiGestureStubHost {
 +         }
 +     }
 + 
@@ -3563,7 +5492,34 @@ index 0000000..97fff4b
 +         val active = !isGuardBlocked(config, isLandscape, side)
 +         if (!active) return 1
 +         return (handle.widthDp * res.displayMetrics.density).roundToInt().coerceAtLeast(1)
-+@@ -341,13 +509,15 @@ internal object SystemUiGestureStubHost {
++@@ -329,25 +499,41 @@ internal object SystemUiGestureStubHost {
++         if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
++             return cachedResolvedConfig
++         }
++-        val next = EdgeConfigResolver.resolve(globalConfig, fg)
+++        val next = EdgeConfigResolver.resolve(globalConfig, fg, systemIsGame = isSystemGamePackage(fg))
++         cachedGlobalConfig = globalConfig
++         cachedFgKey = fg
++         cachedResolvedConfig = next
++         return next
++     }
++ 
+++    /** System game flag, cached per package; the game template applies to these as well. */
+++    private fun isSystemGamePackage(pkg: String?): Boolean {
+++        if (pkg.isNullOrBlank()) return false
+++        gameFlagCache[pkg]?.let { return it }
+++        val result = runCatching {
+++            val pm = appContextRef?.packageManager ?: return@runCatching false
+++            val ai = pm.getApplicationInfo(pkg, 0)
+++            (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
+++                ai.category == ApplicationInfo.CATEGORY_GAME
+++        }.getOrDefault(false)
+++        gameFlagCache[pkg] = result
+++        return result
+++    }
+++
++     private fun updateActiveUi(config: EdgeConfig) {
++         val ctx = appContextRef ?: return
 +         val navEnabled = SystemGestureGuard.isSystemGestureNavEnabled(ctx)
 +         val unlocked = keyguardManager?.isKeyguardLocked != true
 +         session.updatePreview(config, visible = navEnabled && unlocked)
@@ -3582,7 +5538,7 @@ index 0000000..97fff4b
 +         val desiredW = computeWindowWidthPx(view.side, config, view.resources)
 +         val lp = view.layoutParams as? WindowManager.LayoutParams
 +         if (lp != null && lp.width != desiredW) {
-+@@ -544,7 +714,7 @@ internal object SystemUiGestureStubHost {
++@@ -544,7 +730,7 @@ internal object SystemUiGestureStubHost {
 + 
 +                 val config = resolveCurrent(ConfigBridge.currentConfig).config
 +                 val res = resources
@@ -3591,7 +5547,7 @@ index 0000000..97fff4b
 +                 if (width <= 0 || isGuardBlocked(config, isLandscape, side)) {
 +                     touchableRegion.setEmpty()
 +                     return@safeRun
-+@@ -595,14 +765,17 @@ internal object SystemUiGestureStubHost {
++@@ -595,14 +781,17 @@ internal object SystemUiGestureStubHost {
 + 
 +         override fun onTouchEvent(event: MotionEvent): Boolean {
 +             val action = event.actionMasked
@@ -3623,7 +5579,7 @@ index 0000000..97fff4b
 +     <string name="action_screenshot">لقطة شاشة</string>
 +     <string name="action_launch_app">فتح تطبيق</string>
 +diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-+index 617fb9c..b7bba50 100644
++index 617fb9c..0f2ea3a 100644
 +--- a/app/src/main/res/values/strings.xml
 ++++ b/app/src/main/res/values/strings.xml
 +@@ -59,6 +59,13 @@
@@ -3657,6 +5613,41 @@ index 0000000..97fff4b
 +     <string name="action_screen_off">Lock screen</string>
 +     <string name="action_screenshot">Screenshot</string>
 +     <string name="action_launch_app">Open app</string>
++@@ -176,6 +184,26 @@
++     <string name="pick_app_empty">No matching apps</string>
++ 
++     <string name="per_app_card_title">Per-app rules</string>
+++    <string name="template_title">Rule templates</string>
+++    <string name="template_new">New template</string>
+++    <string name="template_empty_standalone">No templates yet. Create one, configure it, then pick it from the app list.</string>
+++    <string name="template_game_mode">Game mode</string>
+++    <string name="template_game_mode_desc">Gestures for every app treated as a game</string>
+++    <string name="template_title_row">Templates (%1$d)</string>
+++    <string name="template_empty">No templates yet. Select configured apps and save them as a template.</string>
+++    <string name="template_delete">Delete</string>
+++    <string name="template_set_game">Use for games</string>
+++    <string name="template_game_active">Game rule ✓</string>
+++    <string name="template_selected_count">%1$d app(s) selected</string>
+++    <string name="template_mark_games">Mark as game (custom game mode)</string>
+++    <string name="template_save_from_selection">Save the selected app\'s rule as a template</string>
+++    <string name="template_default_name">My template</string>
+++    <string name="template_name_title">Name this template</string>
+++    <string name="template_name_hint">e.g. Games · quiet edges</string>
+++    <string name="template_create">Create</string>
+++    <string name="per_app_status_game_template">Game · %1$s</string>
+++    <string name="per_app_game_template_active">Controlled by game template: %1$s</string>
+++    <string name="per_app_game_template_hint">Gestures here follow that template. Pick Custom to override it for this game only.</string>
++     <string name="per_app_card_desc_none">Customize or disable per app</string>
++     <string name="per_app_card_desc_count">%1$d configured</string>
++     <string name="per_app_title">Per-app rules</string>
++@@ -191,6 +219,7 @@
++ 
++     <string name="per_app_mode_section">Rule mode</string>
++     <string name="per_app_mode_inherit">Default</string>
+++    <string name="per_app_mode_game_template">Follow game template</string>
++     <string name="per_app_mode_disable">Disable</string>
++     <string name="per_app_mode_custom">Custom</string>
++     <string name="per_app_disable_explain">HyperEdge pauses completely inside this app and yields edge touches back to the system or app.</string>
 +diff --git a/app/src/main/resources/META-INF/xposed/scope.list b/app/src/main/resources/META-INF/xposed/scope.list
 +index c52e08b..709e22f 100644
 +--- a/app/src/main/resources/META-INF/xposed/scope.list
@@ -3704,10 +5695,10 @@ index 0000000..97fff4b
 +         assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
 +diff --git a/docs/FORK.md b/docs/FORK.md
 +new file mode 100644
-+index 0000000..3ec9830
++index 0000000..5f02c46
 +--- /dev/null
 ++++ b/docs/FORK.md
-+@@ -0,0 +1,226 @@
++@@ -0,0 +1,253 @@
 ++# HyperEdge — 我们的分支（YG）
 ++
 ++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -3922,7 +5913,42 @@ index 0000000..97fff4b
 ++UI 的「外屏单独设置距离 / 外屏单独尺寸」两个开关负责写入与清除这些字段。
 ++
 ++改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指示（`EdgePreviewOverlay`）
-++必须传合成后的配
+++必须传合成后的配置，并且要按"最后编辑哪一组"切换，否则会出现一边动一边不动的现象。
+++
+++## 长滑与短滑的判定（v1.7.1）
+++
+++| 量 | 基准 | 说明 |
+++| --- | --- | --- |
+++| `enterPx` | `swipeReference()`（412dp × density） | 越过即进入长滑并发长滑震动 |
+++| `exitPx` | 同 `swipeReference()` | 低于它才回落成短滑；**两者必须同基准**，否则进入后任何回落都被判短滑 |
+++| 抖动容忍 | `LONG_LATCH_RETREAT_DP = 20dp` | 进入长滑后，距峰值 20dp 内的回弹保持长滑 |
+++| 反悔 | 回拉超过 20dp | 仍会降级成短滑（上游 `longSwipe_pullBackToShort_*` 用例保护这条路径） |
+++
+++改阈值时必须同时看 `GestureEngineTest` 里的 `longSwipe_*` 用例，它们固定了这三者的关系。
+++
+++## 规则模板与游戏模式（v2.0.0 起）
+++
+++模板是独立实体，不再需要"先配应用再另存"：
+++
+++```
+++EdgeConfig
+++├─ templates: List<RuleTemplate>     ← id / name / rule，可增删改
+++├─ gameRule: AppRule?                ← 游戏模式独立规则
+++├─ appRules: Map<pkg, AppRule>       ← app 上的规则（可带 templateId 标记）
+++└─ customGamePackages: Set<String>   ← 用户自定义"这是游戏"
+++```
+++
+++判定顺序（`EdgeConfigResolver`）：
+++
+++```
+++appRules[pkg]  >  gameRule（该包是游戏时）  >  游戏模板  >  全局
+++```
+++
+++要点：
+++
+++- **套用是复制**：`applyTemplate` 把模板 rule 写进应用（附 `templateId` 标记），之后改模板不会悄悄
+++  改写已套用的应用。想同步就用「用当前模板覆盖此应用」（未实现，需要时再加）。
+++- **谁算游戏**：`系统 FLAG_IS
 \ No newline at end of file
 diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
 new file mode 100755

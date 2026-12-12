@@ -224,3 +224,30 @@ UI 的「外屏单独设置距离 / 外屏单独尺寸」两个开关负责写�
 | 反悔 | 回拉超过 20dp | 仍会降级成短滑（上游 `longSwipe_pullBackToShort_*` 用例保护这条路径） |
 
 改阈值时必须同时看 `GestureEngineTest` 里的 `longSwipe_*` 用例，它们固定了这三者的关系。
+
+## 规则模板与游戏模式（v2.0.0 起）
+
+模板是独立实体，不再需要"先配应用再另存"：
+
+```
+EdgeConfig
+├─ templates: List<RuleTemplate>     ← id / name / rule，可增删改
+├─ gameRule: AppRule?                ← 游戏模式独立规则
+├─ appRules: Map<pkg, AppRule>       ← app 上的规则（可带 templateId 标记）
+└─ customGamePackages: Set<String>   ← 用户自定义"这是游戏"
+```
+
+判定顺序（`EdgeConfigResolver`）：
+
+```
+appRules[pkg]  >  gameRule（该包是游戏时）  >  游戏模板  >  全局
+```
+
+要点：
+
+- **套用是复制**：`applyTemplate` 把模板 rule 写进应用（附 `templateId` 标记），之后改模板不会悄悄
+  改写已套用的应用。想同步就用「用当前模板覆盖此应用」（未实现，需要时再加）。
+- **谁算游戏**：`系统 FLAG_IS_GAME / CATEGORY_GAME` **或** `customGamePackages`。
+  列表与 host 必须用同一个来源（都读 `getApplicationInfo`），否则会出现「列表显示默认、实际按游戏模板跑」。
+- **列表状态**：游戏且被游戏规则/模板接管时显示「游戏 · <名>」；规则内容与模板一致（比较前都 `sanitized()`）
+  也算接管——否则模板来源那个应用会一直显示「自定义」。
