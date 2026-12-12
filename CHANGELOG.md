@@ -48,6 +48,19 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v2.0.0 (fork)
+
+### 模板改成独立实体
+- 分应用页右上角「模板」进入**模板管理页**：直接「新建模板」→ 命名 → 进入规则编辑器配置
+  （边缘开关、横屏策略、动作覆盖都在内）→ 保存。不再需要先配某个应用再另存。
+- 模板可随时再点开编辑、删除；删除只清掉应用上的模板标记，不影响应用规则。
+- 应用到应用：分应用列表长按多选 → 模板面板里点模板名，即批量套用。
+
+### 游戏模式独立成项
+- 模板管理页顶部固定一个「游戏模式」条目，点进去就是一套独立规则
+  （`EdgeConfig.gameRule`），不需要先做模板。
+- 判定顺序：应用专属规则 → 游戏模式规则 → 游戏模板 → 全局设置。
+
 ## v1.9.3 (fork)
 
 - **谁算游戏，两边统一：** 列表原先用启动器返回的 `ApplicationInfo` 判断游戏标记，
