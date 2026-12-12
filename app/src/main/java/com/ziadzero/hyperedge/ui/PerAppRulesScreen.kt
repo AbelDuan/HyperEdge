@@ -413,6 +413,7 @@ private fun TemplateSheet(
     onCreateFrom: (String) -> Unit,
     onMarkGames: () -> Unit,
 ) {
+    val defaultTemplateName = stringResource(R.string.template_default_name)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.template_title)) },
@@ -472,7 +473,7 @@ private fun TemplateSheet(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onCreateFrom(stringResource(R.string.template_default_name)) }
+                            .clickable { onCreateFrom(defaultTemplateName) }
                             .padding(vertical = 6.dp),
                     )
                 }
@@ -548,8 +549,6 @@ private fun PerAppRow(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.75.dp, hyper.cardBorder),
         color = if (selected) primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(if (selected) 1.dp else 0.75.dp, if (selected) primary else hyper.cardBorder),
         modifier = Modifier
