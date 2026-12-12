@@ -105,6 +105,7 @@ class GestureEngine {
     private var currentDirection = GestureDirection.STRAIGHT
     private var swipeLength = SwipeLength.SHORT
     private var armed = false
+    private var longLatched = false
 
     /**
      * Trigger distances are percentages of a fixed reference width, so the same flick fires on a
@@ -127,6 +128,7 @@ class GestureEngine {
         lastEffectiveOffset = 0f
         currentDirection = GestureDirection.STRAIGHT
         swipeLength = SwipeLength.SHORT
+        longLatched = false
     }
 
     fun onMotionEvent(
@@ -284,7 +286,7 @@ class GestureEngine {
             config.triggerDistancePercent + MIN_LONG_GAP_PERCENT,
         )
         val longEnterPx = swipeReference() * (effectiveLongPct / 100f)
-        val longExitPx = screenWidthPx * (
+        val longExitPx = swipeReference() * (
             (effectiveLongPct - LONG_HYSTERESIS_PERCENT).coerceAtLeast(config.triggerDistancePercent + 2f) / 100f
             )
         val prevLength = swipeLength
@@ -294,6 +296,11 @@ class GestureEngine {
             else -> if (effOffset >= longEnterPx) SwipeLength.LONG else SwipeLength.SHORT
         }
         val justEnteredLong = prevLength != SwipeLength.LONG && swipeLength == SwipeLength.LONG
+        // Once the long-swipe haptic has fired, the gesture stays long: a small retreat right
+        // before lifting used to silently downgrade it to the short action the user had already
+        // been told they left.
+        if (justEnteredLong) longLatched = true
+        if (longLatched) swipeLength = SwipeLength.LONG
 
         val action = handle.actionFor(currentDirection, swipeLength)
         val appPackage = handle.appPackageFor(currentDirection, swipeLength)
