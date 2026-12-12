@@ -48,6 +48,13 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v2.1.1 (fork)
+
+- **「显示动作图标」选项补上：** 2.1.0 的界面插入没有落地，设置页里看不到开关。
+- **改用模块自带矢量图标：** 不再用文字符号，而是把 `HyperIcons`（动作选择器里同一套图标）
+  的 `ImageVector` 遍历成 `Path` 后再绘制，所以指示条上的图标与选择器里的图标完全一致，
+  也不需要额外的 drawable 或图标字体。
+
 ## v2.1.0 (fork)
 
 ### 滑动指示支持动作图标
