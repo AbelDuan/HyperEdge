@@ -78,6 +78,8 @@
     <string name="toggle_landscape_sub">Pause in fullscreen videos and games</string>
     <string name="toggle_badge">Show action name</string>
     <string name="toggle_badge_sub">Show label while swiping</string>
+    <string name="toggle_action_icon">Show action icon</string>
+    <string name="toggle_action_icon_sub">Draw the action glyph on the swipe indicator</string>
 
     <string name="reset_defaults">Reset settings</string>
     <string name="reset_confirm_title">Reset settings?</string>

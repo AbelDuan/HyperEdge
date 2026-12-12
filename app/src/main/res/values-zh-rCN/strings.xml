@@ -78,6 +78,8 @@
     <string name="toggle_landscape_sub">全屏看视频和玩游戏时暂停</string>
     <string name="toggle_badge">显示动作名称</string>
     <string name="toggle_badge_sub">滑动过程中显示文字提示</string>
+    <string name="toggle_action_icon">显示动作图标</string>
+    <string name="toggle_action_icon_sub">滑动时在指示条上画出该动作的图标</string>
 
     <string name="reset_defaults">恢复默认设置</string>
     <string name="reset_confirm_title">恢复默认设置？</string>
