@@ -234,6 +234,8 @@ data class EdgeConfig(
     val customGamePackages: Set<String> = emptySet(),
     /** Rule template applied to game packages that have no explicit rule of their own. */
     val gameTemplateId: String? = null,
+    /** Standalone game-mode rule; takes precedence over [gameTemplateId] for game packages. */
+    val gameRule: AppRule? = null,
 ) {
     /** Applies the cover-screen overrides when the gesture runs on the small panel. */
     fun forPanel(innerPanel: Boolean): EdgeConfig {
@@ -277,6 +279,16 @@ data class EdgeConfig(
         val template = RuleTemplate(id = id, name = name, rule = rule.copy(templateId = null)).sanitized()
         return copy(templates = templates + template) to id
     }
+
+    fun withTemplateRule(templateId: String, rule: AppRule): EdgeConfig = copy(
+        templates = templates.map { if (it.id == templateId) it.copy(rule = rule) else it },
+    )
+
+    fun updateTemplate(templateId: String, name: String, rule: AppRule): EdgeConfig = copy(
+        templates = templates.map {
+            if (it.id == templateId) it.copy(name = name.trim().take(40).ifEmpty { it.name }, rule = rule) else it
+        },
+    )
 
     fun deleteTemplate(templateId: String): EdgeConfig = copy(
         templates = templates.filterNot { it.id == templateId },
@@ -355,6 +367,7 @@ data class EdgeConfig(
             put("templates", arr)
         }
         gameTemplateId?.let { put("gameTemplateId", it) }
+        gameRule?.let { put("gameRule", it.toJsonObject()) }
         if (customGamePackages.isNotEmpty()) {
             val arr = JSONArray()
             for (pkg in customGamePackages) arr.put(pkg)
@@ -462,6 +475,7 @@ data class EdgeConfig(
                     templates = parseTemplates(obj.optJSONArray("templates")),
                     customGamePackages = parseStringSet(obj.optJSONArray("customGames")),
                     gameTemplateId = obj.optString("gameTemplateId", "").trim().takeIf { it.isNotEmpty() },
+                    gameRule = AppRule.fromJsonObject(obj.optJSONObject("gameRule")),
                 ).sanitized()
             }.getOrElse { EdgeConfig() }
         }

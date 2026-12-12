@@ -71,12 +71,18 @@ import com.ziadzero.hyperedge.ui.components.SettingsHeaderBar
 import com.ziadzero.hyperedge.ui.components.UpdateAvailableBanner
 import kotlin.math.roundToInt
 
+private const val TEMPLATE_PSEUDO_PREFIX = "__tpl__"
+private const val GAME_PSEUDO_PACKAGE = "__game_mode__"
+
 private enum class ScreenPage {
     MAIN,
     INFO,
     DIAGNOSTICS,
     PER_APP_RULES,
     APP_RULE_EDITOR,
+    TEMPLATE_LIST,
+    TEMPLATE_EDITOR,
+    GAME_MODE_EDITOR,
 }
 
 @Composable
@@ -105,6 +111,7 @@ fun EdgeSettingsScreen(
     var currentPage by rememberSaveable { mutableStateOf(ScreenPage.MAIN) }
     var diagnosticsReturnTo by remember { mutableStateOf(ScreenPage.MAIN) }
     var editingAppTarget by remember { mutableStateOf<AppRuleTarget?>(null) }
+    var editingTemplateId by remember { mutableStateOf<String?>(null) }
     var showRestartDialog by rememberSaveable { mutableStateOf(false) }
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var inspectingUpdate by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
@@ -112,6 +119,9 @@ fun EdgeSettingsScreen(
     BackHandler(enabled = currentPage != ScreenPage.MAIN) {
         currentPage = when (currentPage) {
             ScreenPage.APP_RULE_EDITOR -> ScreenPage.PER_APP_RULES
+            ScreenPage.TEMPLATE_EDITOR -> ScreenPage.TEMPLATE_LIST
+            ScreenPage.GAME_MODE_EDITOR -> ScreenPage.TEMPLATE_LIST
+            ScreenPage.TEMPLATE_LIST -> ScreenPage.PER_APP_RULES
             ScreenPage.PER_APP_RULES -> ScreenPage.MAIN
             ScreenPage.DIAGNOSTICS -> diagnosticsReturnTo
             ScreenPage.INFO -> ScreenPage.MAIN
@@ -186,10 +196,79 @@ fun EdgeSettingsScreen(
                 config = config,
                 onBack = { currentPage = ScreenPage.MAIN },
                 onConfigChange = onConfigChange,
+                onOpenTemplates = { currentPage = ScreenPage.TEMPLATE_LIST },
                 onSelectApp = { target ->
                     editingAppTarget = target
                     currentPage = ScreenPage.APP_RULE_EDITOR
                 },
+            )
+
+            ScreenPage.TEMPLATE_LIST -> TemplateListScreen(
+                config = config,
+                onBack = { currentPage = ScreenPage.PER_APP_RULES },
+                onConfigChange = onConfigChange,
+                onEditTemplate = { id ->
+                    editingTemplateId = id
+                    currentPage = ScreenPage.TEMPLATE_EDITOR
+                },
+                onEditGameMode = { currentPage = ScreenPage.GAME_MODE_EDITOR },
+            )
+
+            ScreenPage.TEMPLATE_EDITOR -> {
+                val template = config.templateById(editingTemplateId)
+                if (template != null) {
+                    AppRuleEditorScreen(
+                        target = AppRuleTarget(
+                            packageName = TEMPLATE_PSEUDO_PREFIX + template.id,
+                            label = template.name,
+                            icon = null,
+                            isGame = false,
+                        ),
+                        globalConfig = config.copy(
+                            appRules = config.appRules + (TEMPLATE_PSEUDO_PREFIX + template.id to template.rule),
+                        ),
+                        onUpdateRule = { newRule ->
+                            onConfigChange(
+                                config.withTemplateRule(
+                                    template.id,
+                                    newRule ?: com.ziadzero.hyperedge.core.config.AppRule(
+                                        mode = com.ziadzero.hyperedge.core.config.AppRuleMode.INHERIT,
+                                    ),
+                                ),
+                            )
+                        },
+                        onBack = { currentPage = ScreenPage.TEMPLATE_LIST },
+                    )
+                } else {
+                    currentPage = ScreenPage.TEMPLATE_LIST
+                }
+            }
+
+            ScreenPage.GAME_MODE_EDITOR -> AppRuleEditorScreen(
+                target = AppRuleTarget(
+                    packageName = GAME_PSEUDO_PACKAGE,
+                    label = stringResource(R.string.template_game_mode),
+                    icon = null,
+                    isGame = false,
+                ),
+                globalConfig = config.copy(
+                    appRules = config.appRules + (
+                        GAME_PSEUDO_PACKAGE to (config.gameRule
+                            ?: com.ziadzero.hyperedge.core.config.AppRule(
+                                mode = com.ziadzero.hyperedge.core.config.AppRuleMode.CUSTOM,
+                            ))
+                        ),
+                ),
+                onUpdateRule = { newRule ->
+                    onConfigChange(
+                        config.copy(
+                            gameRule = newRule ?: com.ziadzero.hyperedge.core.config.AppRule(
+                                mode = com.ziadzero.hyperedge.core.config.AppRuleMode.INHERIT,
+                            ),
+                        ),
+                    )
+                },
+                onBack = { currentPage = ScreenPage.TEMPLATE_LIST },
             )
 
             ScreenPage.APP_RULE_EDITOR -> {

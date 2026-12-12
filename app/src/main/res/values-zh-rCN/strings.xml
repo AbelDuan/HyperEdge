@@ -185,6 +185,10 @@
 
     <string name="per_app_card_title">分应用规则</string>
     <string name="template_title">规则模板</string>
+    <string name="template_new">新建模板</string>
+    <string name="template_empty_standalone">还没有模板。先新建一个、配好规则，再去应用列表里勾选套用。</string>
+    <string name="template_game_mode">游戏模式</string>
+    <string name="template_game_mode_desc">所有被判定为游戏的应用统一使用的手势</string>
     <string name="template_title_row">模板（%1$d）</string>
     <string name="template_empty">还没有模板。选中已配置的应用后可以存为模板。</string>
     <string name="template_delete">删除</string>

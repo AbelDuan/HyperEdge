@@ -83,6 +83,7 @@ fun PerAppRulesScreen(
     onBack: () -> Unit,
     onSelectApp: (AppRuleTarget) -> Unit,
     onConfigChange: (EdgeConfig) -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val hyper = LocalHyperColors.current
@@ -221,7 +222,7 @@ fun PerAppRulesScreen(
             FilterChipPill(
                 label = stringResource(R.string.template_title_row, config.templates.size),
                 selected = selection.isNotEmpty(),
-                onClick = { if (selection.isEmpty()) showTemplateSheet = true else showTemplateSheet = true },
+                onClick = { onOpenTemplates() },
             )
         }
 

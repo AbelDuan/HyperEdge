@@ -29,7 +29,7 @@ object EdgeConfigResolver {
         val explicit = globalConfig.appRules[foregroundPackage]
         val rule = explicit ?: run {
             if (!globalConfig.isGamePackage(foregroundPackage, systemIsGame)) return@run null
-            globalConfig.templateById(globalConfig.gameTemplateId)?.rule
+            globalConfig.gameRule ?: globalConfig.templateById(globalConfig.gameTemplateId)?.rule
         }
         if (rule == null && explicit == null && globalConfig.appRules.isEmpty()) {
             return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)

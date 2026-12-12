@@ -185,6 +185,10 @@
 
     <string name="per_app_card_title">Per-app rules</string>
     <string name="template_title">Rule templates</string>
+    <string name="template_new">New template</string>
+    <string name="template_empty_standalone">No templates yet. Create one, configure it, then pick it from the app list.</string>
+    <string name="template_game_mode">Game mode</string>
+    <string name="template_game_mode_desc">Gestures for every app treated as a game</string>
     <string name="template_title_row">Templates (%1$d)</string>
     <string name="template_empty">No templates yet. Select configured apps and save them as a template.</string>
     <string name="template_delete">Delete</string>
