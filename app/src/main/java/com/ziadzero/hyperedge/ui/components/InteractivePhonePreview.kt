@@ -365,6 +365,9 @@ private fun PhoneSilhouetteCanvas(
     val frameFillBottom = if (hyper.isDark) Color(0xFF181C26) else Color(0xFFE9EEF7)
     val bezelColor = if (hyper.isDark) Color(0xFF343640) else Color(0xFFCFD6E4)
 
+    // Read here: DrawScope is not a composable context.
+    val panelWidthDp = LocalConfiguration.current.screenWidthDp.toFloat().coerceAtLeast(200f)
+
     val animatedAngle by animateFloatAsState(
         targetValue = config.diagonalAngleDeg,
         animationSpec = tween(100),
@@ -487,10 +490,8 @@ private fun PhoneSilhouetteCanvas(
                     val dirSign = if (side == EdgeSide.LEFT) 1f else -1f
 
                     val rayAccent = if (selectedLength == SwipeLength.LONG) Color(0xFF7B61FF) else primary
-                    // Same physical distance the engine uses: percent × 412dp, expressed as a
+                    // Same physical distance the engine uses: percent x 412dp, expressed as a
                     // fraction of this panel's width so the picture matches the real threshold.
-                    val panelWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
-                        .coerceAtLeast(200f)
                     val rayLen = if (selectedLength == SwipeLength.LONG) {
                         val longPx = SWIPE_REFERENCE_DP * (animatedLongTrigger / 100f)
                         w * (longPx / panelWidthDp).coerceIn(0.06f, 0.94f)
