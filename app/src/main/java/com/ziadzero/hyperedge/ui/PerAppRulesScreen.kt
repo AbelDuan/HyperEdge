@@ -91,6 +91,8 @@ fun PerAppRulesScreen(
     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
     var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showTemplateSheet by remember { mutableStateOf(false) }
+    var namingTemplate by remember { mutableStateOf(false) }
+    var templateNameInput by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<AppRuleTarget>?>(null) }
 
     LaunchedEffect(config.appRules.keys.toSet()) {
@@ -146,6 +148,8 @@ fun PerAppRulesScreen(
         }
         apps = loaded
     }
+
+    val defaultTemplateNameFallback = stringResource(R.string.template_default_name)
 
     val filteredApps = remember(apps, query, filterTab, config.appRules, config.customGamePackages) {
         val list = apps ?: return@remember emptyList()
@@ -351,10 +355,21 @@ fun PerAppRulesScreen(
             ) {
                 items(filteredApps, key = { it.packageName }) { entry ->
                     val isSelected = selection.contains(entry.packageName)
+                    val entryRule = config.appRules[entry.packageName]
+                    val entryIsGame = config.isGamePackage(entry.packageName, entry.isGame)
+                    val gameTemplateName = if (
+                        entryIsGame &&
+                        (entryRule == null || entryRule.mode == AppRuleMode.INHERIT)
+                    ) {
+                        config.templateById(config.gameTemplateId)?.name
+                    } else {
+                        null
+                    }
                     PerAppRow(
                         entry = entry,
-                        rule = config.appRules[entry.packageName],
-                        isGame = config.isGamePackage(entry.packageName, entry.isGame),
+                        rule = entryRule,
+                        isGame = entryIsGame,
+                        gameTemplateName = gameTemplateName,
                         selected = isSelected,
                         selecting = selection.isNotEmpty(),
                         onClick = {
@@ -373,6 +388,60 @@ fun PerAppRulesScreen(
         }
     }
 
+    if (namingTemplate) {
+        AlertDialog(
+            onDismissRequest = { namingTemplate = false },
+            title = { Text(stringResource(R.string.template_name_title)) },
+            text = {
+                BasicTextField(
+                    value = templateNameInput,
+                    onValueChange = { templateNameInput = it.take(24) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface,
+                    ),
+                    decorationBox = { inner ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                if (templateNameInput.isEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.template_name_hint),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                inner()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
+                        if (seed != null) {
+                            val name = templateNameInput.trim()
+                                .ifEmpty { defaultTemplateNameFallback }
+                            onConfigChange(config.saveTemplate(name, seed).first)
+                        }
+                        namingTemplate = false
+                    },
+                ) { Text(stringResource(R.string.template_create)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { namingTemplate = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     if (showTemplateSheet) {
         TemplateSheet(
             config = config,
@@ -388,10 +457,13 @@ fun PerAppRulesScreen(
             onDelete = { templateId ->
                 onConfigChange(config.deleteTemplate(templateId))
             },
-            onCreateFrom = { name ->
+            onCreateFrom = {
                 // Seed a template from the first selected app that already has a rule.
                 val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
-                if (seed != null) onConfigChange(config.saveTemplate(name, seed).first)
+                if (seed != null) {
+                    templateNameInput = ""
+                    namingTemplate = true
+                }
             },
             onMarkGames = {
                 var next = config
@@ -536,6 +608,7 @@ private fun PerAppRow(
     entry: AppRuleTarget,
     rule: AppRule?,
     isGame: Boolean = entry.isGame,
+    gameTemplateName: String? = null,
     selected: Boolean = false,
     selecting: Boolean = false,
     onClick: () -> Unit,
@@ -549,6 +622,12 @@ private fun PerAppRow(
     val statusColor: Color
     val statusBg: Color
     when {
+        rule?.mode != AppRuleMode.CUSTOM && rule?.mode != AppRuleMode.DISABLE &&
+            gameTemplateName != null -> {
+            statusText = stringResource(R.string.per_app_status_game_template, gameTemplateName)
+            statusColor = primary
+            statusBg = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f)
+        }
         rule?.mode == AppRuleMode.DISABLE -> {
             statusText = stringResource(R.string.per_app_status_disabled)
             statusColor = errorColor

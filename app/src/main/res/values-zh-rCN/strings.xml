@@ -194,6 +194,10 @@
     <string name="template_mark_games">标记为游戏（自定义游戏模式）</string>
     <string name="template_save_from_selection">把选中的应用规则存为模板</string>
     <string name="template_default_name">我的模板</string>
+    <string name="template_name_title">给模板起个名字</string>
+    <string name="template_name_hint">例如：游戏 · 屏蔽边缘</string>
+    <string name="template_create">创建</string>
+    <string name="per_app_status_game_template">游戏 · %1$s</string>
     <string name="per_app_card_desc_none">按应用自定义或禁用</string>
     <string name="per_app_card_desc_count">已配置 %1$d 个</string>
     <string name="per_app_title">分应用规则</string>
