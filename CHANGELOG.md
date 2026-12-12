@@ -48,6 +48,19 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.9.0 (fork)
+
+### 游戏模式可以有独立手势了
+- 模板面板里每个模板多了「**用作游戏规则**」开关：指定后，所有被判为游戏的应用
+  （系统标记 **或** 你手动标记）在没有专属规则时都会套用这套模板。
+- 优先级：**应用专属规则 > 游戏模板 > 全局设置**。
+- 系统游戏标记在 host 侧按包名缓存，不额外增加每帧开销。
+
+### 用法
+1. 分应用页 → 长按一个已配置的应用 → 模板面板 →「把选中的应用规则存为模板」
+2. 同一个面板里给这个模板点「用作游戏规则」
+3. 之后所有游戏都按它走；单个游戏想例外，就给它配专属规则，优先级更高
+
 ## v1.8.1 (fork)
 
 - **修复：标记为游戏不生效。** 应用列表只在 `appRules` 变化时重建，而游戏标记存在
