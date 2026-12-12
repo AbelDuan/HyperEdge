@@ -65,10 +65,10 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
-@Composable
 /** Must match GestureEngine.REFERENCE_WIDTH_DP. */
 private const val SWIPE_REFERENCE_DP = 412f
 
+@Composable
 fun InteractivePhonePreview(
     config: EdgeConfig,
     selectedSide: EdgeSide,
