@@ -48,6 +48,21 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.8.0 (fork)
+
+### 分应用规则：模板化
+- **规则模板：** 一套规则（禁用 / 边缘开关 / 横屏策略 / 动作覆盖）可存为模板，
+  在分应用页长按进入多选，选中多个应用后一键套用。
+- **套用是复制：** 模板内容会被复制进各应用，之后改模板不会悄悄改写已套用的应用。
+- **创建方式：** 选中一个已配置的应用，即可把它的规则存成模板；模板可删除，
+  删除时只清掉应用上的模板标记，规则本身保留。
+- **长按多选：** 分应用列表支持长按进入多选，顶部显示已选数量，可一键取消。
+
+### 游戏识别：可自定义
+- 游戏判定从「只看系统 `FLAG_IS_GAME` / `CATEGORY_GAME`」改为
+  「系统标记 **或** 用户自行标记」，多选后可直接"标记为游戏"。
+- 这样启动器没打标记的游戏也能进「游戏」筛选，并被游戏规则命中。
+
 ## v1.7.1 (fork)
 
 - **长滑震动了却执行短滑动作：** 两个原因叠加。其一，长滑的"退出阈值"仍按当前屏幕宽度
