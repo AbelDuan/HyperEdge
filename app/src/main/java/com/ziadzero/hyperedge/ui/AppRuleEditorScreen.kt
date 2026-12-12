@@ -79,7 +79,15 @@ fun AppRuleEditorScreen(
     val storedRule = globalConfig.ruleFor(target.packageName) ?: AppRule(mode = AppRuleMode.INHERIT)
 
     // Keep CUSTOM tab selected locally even before the first override is chosen.
-    var activeMode by remember(target.packageName) { mutableStateOf(storedRule.mode) }
+    val gameTemplate = if (target.isGame) globalConfig.templateById(globalConfig.gameTemplateId) else null
+    val gameTemplateDrives = gameTemplate != null &&
+        (storedRule.mode == AppRuleMode.INHERIT ||
+            storedRule.copy(templateId = null).sanitized() == gameTemplate.rule.copy(templateId = null).sanitized())
+    // A template-driven game opens on "follow the template" instead of looking like the user had
+    // already picked Custom.
+    var activeMode by remember(target.packageName, gameTemplateDrives) {
+        mutableStateOf(if (gameTemplateDrives) AppRuleMode.INHERIT else storedRule.mode)
+    }
     val workingRule = if (activeMode == AppRuleMode.CUSTOM && storedRule.mode != AppRuleMode.CUSTOM) {
         AppRule(mode = AppRuleMode.CUSTOM)
     } else {
@@ -180,9 +188,6 @@ fun AppRuleEditorScreen(
             }
         }
 
-        val gameTemplate = if (target.isGame) globalConfig.templateById(globalConfig.gameTemplateId) else null
-        val gameTemplateDrives = gameTemplate != null &&
-            (storedRule.mode == AppRuleMode.INHERIT || storedRule.copy(templateId = null) == gameTemplate.rule.copy(templateId = null))
         if (gameTemplateDrives) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -216,7 +221,11 @@ fun AppRuleEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ModeOptionPill(
-                    label = stringResource(R.string.per_app_mode_inherit),
+                    label = if (gameTemplateDrives) {
+                        stringResource(R.string.per_app_mode_game_template)
+                    } else {
+                        stringResource(R.string.per_app_mode_inherit)
+                    },
                     selected = activeMode == AppRuleMode.INHERIT,
                     accent = primary,
                     onClick = {

@@ -215,6 +215,7 @@
 
     <string name="per_app_mode_section">规则模式</string>
     <string name="per_app_mode_inherit">默认</string>
+    <string name="per_app_mode_game_template">跟随游戏模板</string>
     <string name="per_app_mode_disable">禁用</string>
     <string name="per_app_mode_custom">自定义</string>
     <string name="per_app_disable_explain">HyperEdge 在该应用内完全暂停，把边缘触摸交还给系统或应用本身。</string>

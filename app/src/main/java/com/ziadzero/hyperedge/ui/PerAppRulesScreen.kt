@@ -116,12 +116,16 @@ fun PerAppRulesScreen(
                     val bmp = runCatching {
                         ri.loadIcon(pm).toBitmap(96, 96).asImageBitmap()
                     }.getOrNull()
+                    // Resolve the game flag from the package record, not the launcher entry:
+                    // the launcher's ApplicationInfo can miss FLAG_IS_GAME, which made the list and
+                    // the hooked process disagree about which apps the game template covers.
+                    val sysAi = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: ai
                     result.add(
                         AppRuleTarget(
                             packageName = pkg,
                             label = label,
                             icon = bmp,
-                            isGame = isGameAppInfo(ai),
+                            isGame = isGameAppInfo(sysAi),
                         )
                     )
                 }
@@ -733,8 +737,12 @@ private fun PerAppRow(
  */
 private fun isCoveredByTemplate(rule: AppRule?, template: RuleTemplate): Boolean {
     if (rule == null || rule.mode == AppRuleMode.INHERIT) return true
+    if (rule.mode == AppRuleMode.DISABLE) return false
     if (rule.templateId == template.id) return true
-    return rule.copy(templateId = null) == template.rule.copy(templateId = null)
+    // Compare normalized copies: the stored rule may hold values the template sanitized away.
+    val a = rule.copy(templateId = null).sanitized()
+    val b = template.rule.copy(templateId = null).sanitized()
+    return a == b
 }
 
 private fun isGameAppInfo(ai: ApplicationInfo): Boolean {

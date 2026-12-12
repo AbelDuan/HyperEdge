@@ -215,6 +215,7 @@
 
     <string name="per_app_mode_section">Rule mode</string>
     <string name="per_app_mode_inherit">Default</string>
+    <string name="per_app_mode_game_template">Follow game template</string>
     <string name="per_app_mode_disable">Disable</string>
     <string name="per_app_mode_custom">Custom</string>
     <string name="per_app_disable_explain">HyperEdge pauses completely inside this app and yields edge touches back to the system or app.</string>
