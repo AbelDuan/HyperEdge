@@ -118,7 +118,7 @@ fun PerAppRulesScreen(
                             packageName = pkg,
                             label = label,
                             icon = bmp,
-                            isGame = config.isGamePackage(pkg, isGameAppInfo(ai)),
+                            isGame = isGameAppInfo(ai),
                         )
                     )
                 }
@@ -137,7 +137,7 @@ fun PerAppRulesScreen(
                         packageName = pkg,
                         label = label,
                         icon = bmp,
-                        isGame = config.isGamePackage(pkg, ai != null && isGameAppInfo(ai)),
+                        isGame = ai != null && isGameAppInfo(ai),
                     )
                 )
             }
@@ -147,14 +147,14 @@ fun PerAppRulesScreen(
         apps = loaded
     }
 
-    val filteredApps = remember(apps, query, filterTab, config.appRules) {
+    val filteredApps = remember(apps, query, filterTab, config.appRules, config.customGamePackages) {
         val list = apps ?: return@remember emptyList()
         val q = query.trim()
         list.filter { entry ->
             val rule = config.appRules[entry.packageName]
             val passesTab = when (filterTab) {
                 AppFilterTab.ALL -> true
-                AppFilterTab.GAMES -> entry.isGame
+                AppFilterTab.GAMES -> config.isGamePackage(entry.packageName, entry.isGame)
                 AppFilterTab.CONFIGURED -> rule != null && !rule.isEffectiveNoOp()
             }
             val passesQuery = q.isEmpty() ||
@@ -354,6 +354,7 @@ fun PerAppRulesScreen(
                     PerAppRow(
                         entry = entry,
                         rule = config.appRules[entry.packageName],
+                        isGame = config.isGamePackage(entry.packageName, entry.isGame),
                         selected = isSelected,
                         selecting = selection.isNotEmpty(),
                         onClick = {
@@ -517,6 +518,7 @@ private fun FilterChipPill(
 private fun PerAppRow(
     entry: AppRuleTarget,
     rule: AppRule?,
+    isGame: Boolean = entry.isGame,
     selected: Boolean = false,
     selecting: Boolean = false,
     onClick: () -> Unit,
@@ -589,7 +591,7 @@ private fun PerAppRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (entry.isGame) {
+                    if (isGame) {
                         Spacer(Modifier.width(6.dp))
                         Surface(
                             shape = CircleShape,
