@@ -215,8 +215,6 @@ data class EdgeConfig(
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
     val showActionBadge: Boolean = false,
-    /** Draw the action's glyph on the swipe indicator (in addition to / instead of its name). */
-    val showActionIcon: Boolean = false,
     /**
      * Cover-screen distance overrides. The inner panel and the cover panel have different
      * densities and widths, so one percentage pair cannot feel identical on both; null keeps the
@@ -357,7 +355,6 @@ data class EdgeConfig(
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
         put("showActionBadge", showActionBadge)
-        put("showActionIcon", showActionIcon)
         outerScreenTriggerPercent?.let { put("outerScreenTriggerPercent", it.toDouble()) }
         outerScreenLongSwipePercent?.let { put("outerScreenLongSwipePercent", it.toDouble()) }
         outerLeftHandle?.let { put("outerLeftHandle", it.toJsonObject()) }
@@ -450,7 +447,6 @@ data class EdgeConfig(
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
                     disableInLandscape = obj.optBoolean("disableInLandscape", true),
                     showActionBadge = obj.optBoolean("showActionBadge", false),
-                    showActionIcon = obj.optBoolean("showActionIcon", false),
                     outerScreenTriggerPercent = if (obj.has("outerScreenTriggerPercent")) {
                         obj.optDouble("outerScreenTriggerPercent").toFloat()
                     } else {

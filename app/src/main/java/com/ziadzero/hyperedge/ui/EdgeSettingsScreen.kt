@@ -911,16 +911,7 @@ private fun MainSettingsContent(
                     enabled = config.masterEnabled,
                     onCheckedChange = { onConfigChange(config.copy(showActionBadge = it)) },
                 )
-                HyperDivider()
-                HyperToggleRow(
-                    icon = HyperIcons.TuneSliders,
-                    iconTint = Color(0xFF7B61FF),
-                    title = stringResource(R.string.toggle_action_icon),
-                    subtitle = stringResource(R.string.toggle_action_icon_sub),
-                    checked = config.showActionIcon,
-                    enabled = config.masterEnabled,
-                    onCheckedChange = { onConfigChange(config.copy(showActionIcon = it)) },
-                )
+
             }
 
             PerAppRulesCard(

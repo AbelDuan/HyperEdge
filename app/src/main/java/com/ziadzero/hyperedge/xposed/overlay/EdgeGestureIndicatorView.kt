@@ -95,14 +95,6 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
     private var curArrowAlpha = 0
     private var armed = false
     private var showBadge = false
-    private var showIcon = false
-    private val badgeIconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = Color.WHITE
-    }
-    private val badgeIconPath = android.graphics.Path()
-    private val iconVector: androidx.compose.ui.graphics.vector.ImageVector
-        get() = com.ziadzero.hyperedge.ui.components.ActionMetadata.icon(action)
     private var isLongSwipe = false
 
     private var displayAngleDeg = 0f
@@ -211,7 +203,6 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         effectiveOffsetPx: Float,
         armed: Boolean,
         showBadge: Boolean,
-        showIcon: Boolean = false,
         appPackage: String? = null,
         isLongSwipe: Boolean = false,
         triggerDistancePx: Float = 0f,
@@ -230,7 +221,6 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         this.backgroundScale = if (isLongSwipe) baseScale * 1.12f else baseScale
         this.armed = armed
         this.showBadge = showBadge
-        this.showIcon = showIcon
         this.isLongSwipe = isLongSwipe
 
         val nextTargetAngle = targetAngleFor(side, direction)
@@ -432,7 +422,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
             }
         }
 
-        if ((showBadge || showIcon) && curArrowAlpha > 12 && backgroundScale > 0.1f && action != EdgeAction.NONE) {
+        if (showBadge && curArrowAlpha > 12 && backgroundScale > 0.1f && action != EdgeAction.NONE) {
             val peakX = if (isLeft) drawnWidth else w - drawnWidth
             drawActionBadge(canvas, peakX, cy, isLeft, curArrowAlpha / 255f)
         }
@@ -456,13 +446,11 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         isLeft: Boolean,
         presenceAlpha: Float,
     ) {
-        val name = if (showBadge) shortLabel(action, appPackage) else ""
-        val textW = if (name.isNotEmpty()) badgeTextPaint.measureText(name) else 0f
+        val label = shortLabel(action, appPackage)
+        val textW = badgeTextPaint.measureText(label)
         val padH = 12f * density
+        val badgeW = textW + padH * 2f
         val badgeH = 24f * density
-        val iconSize = if (showIcon) badgeH * 0.66f else 0f
-        val iconGap = if (showIcon && textW > 0f) 6f * density else 0f
-        val badgeW = textW + iconSize + iconGap + padH * 2f
         val gap = 14f * density
 
         val bx = if (isLeft) {
@@ -485,18 +473,8 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         badgeTextPaint.alpha = (255 * presenceAlpha).toInt().coerceIn(0, 255)
 
         canvas.drawRoundRect(badgeRect, badgeH / 2f, badgeH / 2f, badgeBgPaint)
-        var cursor = badgeRect.left + padH
-        if (showIcon) {
-            badgeIconPaint.alpha = (255 * presenceAlpha).toInt().coerceIn(0, 255)
-            val iconTop = badgeRect.centerY() - iconSize / 2f
-            VectorPathConverter.buildPath(iconVector, badgeIconPath, cursor, iconTop, iconSize)
-            canvas.drawPath(badgeIconPath, badgeIconPaint)
-            cursor += iconSize + iconGap
-        }
-        if (name.isNotEmpty()) {
-            val textY = badgeRect.centerY() - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f
-            canvas.drawText(name, cursor, textY, badgeTextPaint)
-        }
+        val textY = badgeRect.centerY() - (badgeTextPaint.descent() + badgeTextPaint.ascent()) / 2f
+        canvas.drawText(label, badgeRect.centerX(), textY, badgeTextPaint)
     }
 
     private fun shortLabel(action: EdgeAction, pkg: String?): String = when (action) {
