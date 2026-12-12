@@ -190,7 +190,7 @@
     <string name="template_delete">Delete</string>
     <string name="template_selected_count">%1$d app(s) selected</string>
     <string name="template_mark_games">Mark as game (custom game mode)</string>
-    <string name="template_save_from_selection">Save the selected app's rule as a template</string>
+    <string name="template_save_from_selection">Save the selected app\'s rule as a template</string>
     <string name="template_default_name">My template</string>
     <string name="per_app_card_desc_none">Customize or disable per app</string>
     <string name="per_app_card_desc_count">%1$d configured</string>
