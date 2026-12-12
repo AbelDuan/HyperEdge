@@ -48,6 +48,12 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.8.1 (fork)
+
+- **修复：标记为游戏不生效。** 应用列表只在 `appRules` 变化时重建，而游戏标记存在
+  `customGamePackages`，因此徽章和「游戏」筛选都不会刷新。列表现在同时以它作为依赖，
+  并在渲染时解析「系统标记 或 用户标记」。
+
 ## v1.8.0 (fork)
 
 ### 分应用规则：模板化
