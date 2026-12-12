@@ -58,6 +58,12 @@
 
     <string name="section_behavior">Sensitivity &amp; options</string>
     <string name="slider_trigger_distance">Swipe distance</string>
+    <string name="panel_inner">Inner screen</string>
+    <string name="panel_outer">Cover screen</string>
+    <string name="panel_now_inner">You are on the inner screen — the sliders below set the default (inner) distances.</string>
+    <string name="panel_now_outer">You are on the cover screen — cover overrides apply only if enabled below.</string>
+    <string name="panel_shared_hint">Cover overrides are off: both screens share these values.</string>
+    <string name="panel_split_hint">Cover overrides are on: these values drive the inner screen only.</string>
     <string name="slider_diagonal_angle">Diagonal angle</string>
     <string name="toggle_outer_override">Separate cover-screen distances</string>
     <string name="toggle_outer_override_sub">The cover panel is smaller and denser; give it its own swipe distances</string>

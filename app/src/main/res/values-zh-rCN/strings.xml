@@ -58,6 +58,12 @@
 
     <string name="section_behavior">灵敏度与选项</string>
     <string name="slider_trigger_distance">触发距离</string>
+    <string name="panel_inner">内屏</string>
+    <string name="panel_outer">外屏</string>
+    <string name="panel_now_inner">你正在内屏：下面这几项是「默认（内屏）」的距离。</string>
+    <string name="panel_now_outer">你正在外屏：想让它跟内屏不同，需打开下面的「外屏单独设置距离」。</string>
+    <string name="panel_shared_hint">外屏覆盖未开启：内外屏共用下面这些数值。</string>
+    <string name="panel_split_hint">外屏覆盖已开启：下面这些数值只作用于内屏（外屏看「外屏 · 」那几项）。</string>
     <string name="slider_diagonal_angle">斜滑角度</string>
     <string name="toggle_outer_override">外屏单独设置距离</string>
     <string name="toggle_outer_override_sub">外屏更小更密，同一百分比的手感与内屏不同，可单独调整</string>

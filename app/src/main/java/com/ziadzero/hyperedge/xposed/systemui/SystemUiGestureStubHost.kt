@@ -382,7 +382,10 @@ internal object SystemUiGestureStubHost {
     }
 
     private fun addStubWindow(wm: WindowManager, view: EdgeStubWindowView) {
+        // Window width must use the same panel-specific handle the touch path uses, otherwise the
+        // cover override never reaches the actual stub width.
         val cfg = resolveCurrent(ConfigBridge.currentConfig).config
+            .forPanel(innerPanel = isLargePanel(view.resources))
         val primaryLp = buildWindowLayoutParams(view.side, cfg, view.resources, TYPE_DISPLAY_OVERLAY)
         val primaryResult = runCatching {
             wm.addView(view, primaryLp)
@@ -534,7 +537,8 @@ internal object SystemUiGestureStubHost {
     private fun refreshStubWindow(view: EdgeStubWindowView?, config: EdgeConfig) {
         if (view == null || !view.isAttachedToWindow) return
         val wm = view.context.getSystemService(WindowManager::class.java) ?: return
-        val desiredW = computeWindowWidthPx(view.side, config, view.resources)
+        val panelConfig = config.forPanel(innerPanel = isLargePanel(view.resources))
+        val desiredW = computeWindowWidthPx(view.side, panelConfig, view.resources)
         val lp = view.layoutParams as? WindowManager.LayoutParams
         if (lp != null && lp.width != desiredW) {
             lp.width = desiredW

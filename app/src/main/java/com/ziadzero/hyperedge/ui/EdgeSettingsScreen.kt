@@ -486,6 +486,8 @@ private fun MainSettingsContent(
     val defaultHandle = remember { HandleConfig() }
     val defaultConfig = remember { EdgeConfig() }
     val primary = MaterialTheme.colorScheme.primary
+    val localConfig = androidx.compose.ui.platform.LocalConfiguration.current
+    val onInnerPanel = minOf(localConfig.screenWidthDp, localConfig.screenHeightDp) >= 500
     val activeHandle = config.handleFor(selectedSide)
     val activeOuterHandle = if (selectedSide == EdgeSide.LEFT) config.outerLeftHandle else config.outerRightHandle
 
@@ -753,8 +755,22 @@ private fun MainSettingsContent(
                 onToggleExpand = { behaviorExpanded = !behaviorExpanded },
                 enabled = config.masterEnabled,
             ) {
+                Text(
+                    text = when {
+                        config.outerScreenTriggerPercent == null -> stringResource(R.string.panel_shared_hint)
+                        onInnerPanel -> stringResource(R.string.panel_split_hint)
+                        else -> stringResource(R.string.panel_now_outer)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
                 HyperSliderRow(
-                    label = stringResource(R.string.slider_trigger_distance),
+                    label = if (config.outerScreenTriggerPercent == null) {
+                        stringResource(R.string.slider_trigger_distance)
+                    } else {
+                        stringResource(R.string.slider_trigger_distance) + " · " + stringResource(R.string.panel_inner)
+                    },
                     valueText = "${shortPct.roundToInt()}%",
                     value = shortPct,
                     defaultValue = defaultConfig.triggerDistancePercent,
