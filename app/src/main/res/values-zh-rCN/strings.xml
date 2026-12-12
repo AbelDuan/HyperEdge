@@ -184,6 +184,14 @@
     <string name="pick_app_empty">没有匹配的应用</string>
 
     <string name="per_app_card_title">分应用规则</string>
+    <string name="template_title">规则模板</string>
+    <string name="template_title_row">模板（%1$d）</string>
+    <string name="template_empty">还没有模板。选中已配置的应用后可以存为模板。</string>
+    <string name="template_delete">删除</string>
+    <string name="template_selected_count">已选 %1$d 个应用</string>
+    <string name="template_mark_games">标记为游戏（自定义游戏模式）</string>
+    <string name="template_save_from_selection">把选中的应用规则存为模板</string>
+    <string name="template_default_name">我的模板</string>
     <string name="per_app_card_desc_none">按应用自定义或禁用</string>
     <string name="per_app_card_desc_count">已配置 %1$d 个</string>
     <string name="per_app_title">分应用规则</string>

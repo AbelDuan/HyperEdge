@@ -138,6 +138,11 @@ data class HandleActionOverrides(
 }
 
 data class AppRule(
+    /**
+     * Template this rule was applied from, if any. Purely informational: applying a template copies
+     * its content, so tweaking a template later does not silently rewrite unrelated apps.
+     */
+    val templateId: String? = null,
     val mode: AppRuleMode = AppRuleMode.INHERIT,
     val disableLeftEdge: Boolean = false,
     val disableRightEdge: Boolean = false,
@@ -184,6 +189,7 @@ data class AppRule(
     }
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
+        templateId?.let { put("templateId", it) }
         put("mode", mode.id)
         if (mode == AppRuleMode.CUSTOM) {
             if (disableLeftEdge) put("disableLeft", true)
@@ -198,10 +204,12 @@ data class AppRule(
         fun fromJsonObject(obj: JSONObject?): AppRule? {
             if (obj == null) return null
             val mode = AppRuleMode.fromId(obj.optString("mode", AppRuleMode.INHERIT.id))
+            val templateId = obj.optString("templateId", "").trim().takeIf { it.isNotEmpty() }
             val rule = when (mode) {
-                AppRuleMode.INHERIT -> AppRule(mode = AppRuleMode.INHERIT)
-                AppRuleMode.DISABLE -> AppRule(mode = AppRuleMode.DISABLE)
+                AppRuleMode.INHERIT -> AppRule(mode = AppRuleMode.INHERIT, templateId = templateId)
+                AppRuleMode.DISABLE -> AppRule(mode = AppRuleMode.DISABLE, templateId = templateId)
                 AppRuleMode.CUSTOM -> AppRule(
+                    templateId = templateId,
                     mode = AppRuleMode.CUSTOM,
                     disableLeftEdge = obj.optBoolean("disableLeft", false),
                     disableRightEdge = obj.optBoolean("disableRight", false),
@@ -215,6 +223,35 @@ data class AppRule(
                 )
             }
             return rule.sanitized().takeUnless { it.isEffectiveNoOp() }
+        }
+    }
+}
+
+/** Reusable per-app rule template: create once, apply to many packages. */
+data class RuleTemplate(
+    val id: String,
+    val name: String,
+    val rule: AppRule,
+) {
+    fun sanitized(): RuleTemplate = copy(
+        id = id.trim(),
+        name = name.trim().take(40).ifEmpty { "Template" },
+        rule = rule.sanitized(),
+    )
+
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("rule", rule.toJsonObject())
+    }
+
+    companion object {
+        fun fromJsonObject(obj: JSONObject?): RuleTemplate? {
+            if (obj == null) return null
+            val id = obj.optString("id", "").trim().ifEmpty { return null }
+            val name = obj.optString("name", "").trim().ifEmpty { id }
+            val rule = AppRule.fromJsonObject(obj.optJSONObject("rule")) ?: return null
+            return RuleTemplate(id = id, name = name, rule = rule).sanitized()
         }
     }
 }

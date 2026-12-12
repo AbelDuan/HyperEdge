@@ -185,6 +185,7 @@ fun EdgeSettingsScreen(
             ScreenPage.PER_APP_RULES -> PerAppRulesScreen(
                 config = config,
                 onBack = { currentPage = ScreenPage.MAIN },
+                onConfigChange = onConfigChange,
                 onSelectApp = { target ->
                     editingAppTarget = target
                     currentPage = ScreenPage.APP_RULE_EDITOR

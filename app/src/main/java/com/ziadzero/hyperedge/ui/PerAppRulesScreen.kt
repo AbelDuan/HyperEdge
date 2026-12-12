@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +29,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,6 +81,7 @@ fun PerAppRulesScreen(
     config: EdgeConfig,
     onBack: () -> Unit,
     onSelectApp: (AppRuleTarget) -> Unit,
+    onConfigChange: (EdgeConfig) -> Unit = {},
 ) {
     val context = LocalContext.current
     val hyper = LocalHyperColors.current
@@ -85,6 +89,8 @@ fun PerAppRulesScreen(
 
     var query by remember { mutableStateOf("") }
     var filterTab by remember { mutableStateOf(AppFilterTab.ALL) }
+    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showTemplateSheet by remember { mutableStateOf(false) }
     var apps by remember { mutableStateOf<List<AppRuleTarget>?>(null) }
 
     LaunchedEffect(config.appRules.keys.toSet()) {
@@ -112,7 +118,7 @@ fun PerAppRulesScreen(
                             packageName = pkg,
                             label = label,
                             icon = bmp,
-                            isGame = isGameAppInfo(ai),
+                            isGame = config.isGamePackage(pkg, isGameAppInfo(ai)),
                         )
                     )
                 }
@@ -131,7 +137,7 @@ fun PerAppRulesScreen(
                         packageName = pkg,
                         label = label,
                         icon = bmp,
-                        isGame = ai != null && isGameAppInfo(ai),
+                        isGame = config.isGamePackage(pkg, ai != null && isGameAppInfo(ai)),
                     )
                 )
             }
@@ -202,6 +208,11 @@ fun PerAppRulesScreen(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f),
+            )
+            FilterChipPill(
+                label = stringResource(R.string.template_title_row, config.templates.size),
+                selected = selection.isNotEmpty(),
+                onClick = { if (selection.isEmpty()) showTemplateSheet = true else showTemplateSheet = true },
             )
         }
 
@@ -301,6 +312,36 @@ fun PerAppRulesScreen(
                 )
             }
         } else {
+            if (selection.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = primary.copy(alpha = if (hyper.isDark) 0.18f else 0.10f),
+                    border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.template_selected_count, selection.size),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = primary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = stringResource(R.string.action_cancel),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { selection = emptySet() }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -309,15 +350,139 @@ fun PerAppRulesScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(filteredApps, key = { it.packageName }) { entry ->
+                    val isSelected = selection.contains(entry.packageName)
                     PerAppRow(
                         entry = entry,
                         rule = config.appRules[entry.packageName],
-                        onClick = { onSelectApp(entry) },
+                        selected = isSelected,
+                        selecting = selection.isNotEmpty(),
+                        onClick = {
+                            if (selection.isEmpty()) {
+                                onSelectApp(entry)
+                            } else {
+                                selection = if (isSelected) selection - entry.packageName else selection + entry.packageName
+                            }
+                        },
+                        onLongClick = {
+                            selection = if (isSelected) selection - entry.packageName else selection + entry.packageName
+                        },
                     )
                 }
             }
         }
     }
+}
+
+    if (showTemplateSheet) {
+        TemplateSheet(
+            config = config,
+            selectedCount = selection.size,
+            onDismiss = { showTemplateSheet = false },
+            onApply = { templateId ->
+                if (selection.isNotEmpty()) {
+                    onConfigChange(config.applyTemplate(templateId, selection))
+                    selection = emptySet()
+                }
+                showTemplateSheet = false
+            },
+            onDelete = { templateId ->
+                onConfigChange(config.deleteTemplate(templateId))
+            },
+            onCreateFrom = { name ->
+                // Seed a template from the first selected app that already has a rule.
+                val seed = selection.firstNotNullOfOrNull { pkg -> config.appRules[pkg] }
+                if (seed != null) onConfigChange(config.saveTemplate(name, seed).first)
+            },
+            onMarkGames = {
+                var next = config
+                for (pkg in selection) next = next.setCustomGamePackage(pkg, true)
+                onConfigChange(next)
+                selection = emptySet()
+                showTemplateSheet = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun TemplateSheet(
+    config: EdgeConfig,
+    selectedCount: Int,
+    onDismiss: () -> Unit,
+    onApply: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onCreateFrom: (String) -> Unit,
+    onMarkGames: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.template_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (selectedCount > 0) {
+                    Text(
+                        text = stringResource(R.string.template_selected_count, selectedCount),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.template_mark_games),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onMarkGames)
+                            .padding(vertical = 6.dp),
+                    )
+                }
+                if (config.templates.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.template_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    for (t in config.templates) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { onApply(t.id) }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = t.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = stringResource(R.string.template_delete),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onDelete(t.id) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+                if (selectedCount > 0) {
+                    Text(
+                        text = stringResource(R.string.template_save_from_selection),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onCreateFrom(stringResource(R.string.template_default_name)) }
+                            .padding(vertical = 6.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 @Composable
@@ -352,7 +517,10 @@ private fun FilterChipPill(
 private fun PerAppRow(
     entry: AppRuleTarget,
     rule: AppRule?,
+    selected: Boolean = false,
+    selecting: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val hyper = LocalHyperColors.current
     val primary = MaterialTheme.colorScheme.primary
@@ -383,10 +551,12 @@ private fun PerAppRow(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.75.dp, hyper.cardBorder),
+        color = if (selected) primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 1.dp else 0.75.dp, if (selected) primary else hyper.cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Row(
             modifier = Modifier

@@ -4,6 +4,7 @@ import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
 import com.ziadzero.hyperedge.core.model.SwipeLength
+import org.json.JSONArray
 import org.json.JSONObject
 
 object EdgePrefs {
@@ -227,6 +228,10 @@ data class EdgeConfig(
     val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
     val rightHandle: HandleConfig = HandleConfig.defaultRight(),
     val appRules: Map<String, AppRule> = emptyMap(),
+    /** Reusable rule templates; applying one copies its content into the selected apps. */
+    val templates: List<RuleTemplate> = emptyList(),
+    /** Packages the user marked as games on top of the system's own game flags. */
+    val customGamePackages: Set<String> = emptySet(),
 ) {
     /** Applies the cover-screen overrides when the gesture runs on the small panel. */
     fun forPanel(innerPanel: Boolean): EdgeConfig {
@@ -248,6 +253,44 @@ data class EdgeConfig(
     fun ruleFor(packageName: String?): AppRule? {
         val pkg = packageName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         return appRules[pkg]
+    }
+
+    fun templateById(id: String?): RuleTemplate? =
+        id?.let { tid -> templates.firstOrNull { it.id == tid } }
+
+    /** Copies a template's rule into every selected package, tagging which template was used. */
+    fun applyTemplate(templateId: String, packages: Collection<String>): EdgeConfig {
+        val template = templateById(templateId) ?: return this
+        val next = LinkedHashMap(appRules)
+        for (raw in packages) {
+            val pkg = raw.trim()
+            if (pkg.isEmpty()) continue
+            next[pkg] = template.rule.copy(templateId = template.id)
+        }
+        return copy(appRules = next)
+    }
+
+    fun saveTemplate(name: String, rule: AppRule): Pair<EdgeConfig, String> {
+        val id = "t" + System.currentTimeMillis().toString(36)
+        val template = RuleTemplate(id = id, name = name, rule = rule.copy(templateId = null)).sanitized()
+        return copy(templates = templates + template) to id
+    }
+
+    fun deleteTemplate(templateId: String): EdgeConfig = copy(
+        templates = templates.filterNot { it.id == templateId },
+        appRules = appRules.mapValues { (_, r) -> if (r.templateId == templateId) r.copy(templateId = null) else r },
+    )
+
+    /** System game flag plus the user's own markings. */
+    fun isGamePackage(pkg: String, systemIsGame: Boolean): Boolean =
+        systemIsGame || customGamePackages.contains(pkg)
+
+    fun setCustomGamePackage(pkg: String, game: Boolean): EdgeConfig {
+        val p = pkg.trim()
+        if (p.isEmpty()) return this
+        val next = HashSet(customGamePackages)
+        if (game) next.add(p) else next.remove(p)
+        return copy(customGamePackages = next)
     }
 
     fun withAppRule(packageName: String, rule: AppRule?): EdgeConfig {
@@ -284,6 +327,8 @@ data class EdgeConfig(
             outerLeftHandle = outerLeftHandle?.sanitized(),
             outerRightHandle = outerRightHandle?.sanitized(),
             appRules = cleanRules,
+            templates = templates.mapNotNull { it.sanitized().takeIf { t -> t.id.isNotEmpty() } },
+            customGamePackages = customGamePackages.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet(),
         )
     }
 
@@ -302,6 +347,16 @@ data class EdgeConfig(
         outerRightHandle?.let { put("outerRightHandle", it.toJsonObject()) }
         put("leftHandle", leftHandle.toJsonObject())
         put("rightHandle", rightHandle.toJsonObject())
+        if (templates.isNotEmpty()) {
+            val arr = JSONArray()
+            for (t in templates) arr.put(t.toJsonObject())
+            put("templates", arr)
+        }
+        if (customGamePackages.isNotEmpty()) {
+            val arr = JSONArray()
+            for (pkg in customGamePackages) arr.put(pkg)
+            put("customGames", arr)
+        }
         if (appRules.isNotEmpty()) {
             val rulesObj = JSONObject()
             for ((pkg, rule) in appRules) {
@@ -318,6 +373,24 @@ data class EdgeConfig(
 
     companion object {
         private const val LEGACY_REFERENCE_WIDTH_DP = 394.0
+
+        private fun parseTemplates(arr: JSONArray?): List<RuleTemplate> {
+            if (arr == null) return emptyList()
+            val out = ArrayList<RuleTemplate>(arr.length())
+            for (i in 0 until arr.length()) {
+                RuleTemplate.fromJsonObject(arr.optJSONObject(i))?.let(out::add)
+            }
+            return out
+        }
+
+        private fun parseStringSet(arr: JSONArray?): Set<String> {
+            if (arr == null) return emptySet()
+            val out = LinkedHashSet<String>(arr.length())
+            for (i in 0 until arr.length()) {
+                arr.optString(i, "").trim().takeIf { it.isNotEmpty() }?.let(out::add)
+            }
+            return out
+        }
 
         fun fromJson(raw: String?): EdgeConfig {
             if (raw.isNullOrBlank()) return EdgeConfig()
@@ -383,6 +456,8 @@ data class EdgeConfig(
                         HandleConfig.defaultRight(),
                     ),
                     appRules = parsedRules,
+                    templates = parseTemplates(obj.optJSONArray("templates")),
+                    customGamePackages = parseStringSet(obj.optJSONArray("customGames")),
                 ).sanitized()
             }.getOrElse { EdgeConfig() }
         }
