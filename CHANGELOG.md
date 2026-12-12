@@ -48,6 +48,13 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.7.1 (fork)
+
+- **长滑震动了却执行短滑动作：** 两个原因叠加。其一，长滑的"退出阈值"仍按当前屏幕宽度
+  （1672–2364px）换算，而"进入阈值"已改为 412dp 基准，两者基准不一致，进入后任何回落都会
+  立刻被判成短滑；其二，松手前手指轻微回弹会重新计算长度。现在两个阈值共用同一基准，
+  且进入长滑后 20dp 以内的抖动保持长滑（明确的大幅回拉仍可反悔成短滑）。
+
 ## v1.7.0 (fork)
 
 折叠屏正式版：内外屏各自的手势判定、手柄几何与预览全部对齐，界面中文化。
