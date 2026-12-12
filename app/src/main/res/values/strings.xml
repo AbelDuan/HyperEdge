@@ -198,6 +198,8 @@
     <string name="template_name_hint">e.g. Games · quiet edges</string>
     <string name="template_create">Create</string>
     <string name="per_app_status_game_template">Game · %1$s</string>
+    <string name="per_app_game_template_active">Controlled by game template: %1$s</string>
+    <string name="per_app_game_template_hint">Gestures here follow that template. Pick Custom to override it for this game only.</string>
     <string name="per_app_card_desc_none">Customize or disable per app</string>
     <string name="per_app_card_desc_count">%1$d configured</string>
     <string name="per_app_title">Per-app rules</string>

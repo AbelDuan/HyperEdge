@@ -56,6 +56,7 @@ import com.ziadzero.hyperedge.R
 import com.ziadzero.hyperedge.core.config.AppRule
 import com.ziadzero.hyperedge.core.config.AppRuleMode
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.config.RuleTemplate
 import com.ziadzero.hyperedge.core.config.EdgePrefs
 import com.ziadzero.hyperedge.ui.components.HyperIconBadge
 import com.ziadzero.hyperedge.ui.components.HyperIcons
@@ -357,11 +358,9 @@ fun PerAppRulesScreen(
                     val isSelected = selection.contains(entry.packageName)
                     val entryRule = config.appRules[entry.packageName]
                     val entryIsGame = config.isGamePackage(entry.packageName, entry.isGame)
-                    val gameTemplateName = if (
-                        entryIsGame &&
-                        (entryRule == null || entryRule.mode == AppRuleMode.INHERIT)
-                    ) {
-                        config.templateById(config.gameTemplateId)?.name
+                    val gameTemplate = config.templateById(config.gameTemplateId)
+                    val gameTemplateName = if (entryIsGame && gameTemplate != null && isCoveredByTemplate(entryRule, gameTemplate)) {
+                        gameTemplate.name
                     } else {
                         null
                     }
@@ -727,6 +726,17 @@ private fun PerAppRow(
 }
 
 @Suppress("DEPRECATION")
+/**
+ * A game is shown as running the game template when it has no rule of its own, was applied from
+ * that template, or - the case that confused the list - carries a hand-made rule whose content is
+ * exactly what the template now holds (it is the template's source).
+ */
+private fun isCoveredByTemplate(rule: AppRule?, template: RuleTemplate): Boolean {
+    if (rule == null || rule.mode == AppRuleMode.INHERIT) return true
+    if (rule.templateId == template.id) return true
+    return rule.copy(templateId = null) == template.rule.copy(templateId = null)
+}
+
 private fun isGameAppInfo(ai: ApplicationInfo): Boolean {
     return (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
         ai.category == ApplicationInfo.CATEGORY_GAME

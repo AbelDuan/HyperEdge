@@ -180,6 +180,34 @@ fun AppRuleEditorScreen(
             }
         }
 
+        val gameTemplate = if (target.isGame) globalConfig.templateById(globalConfig.gameTemplateId) else null
+        val gameTemplateDrives = gameTemplate != null &&
+            (storedRule.mode == AppRuleMode.INHERIT || storedRule.copy(templateId = null) == gameTemplate.rule.copy(templateId = null))
+        if (gameTemplateDrives) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = primary.copy(alpha = if (hyper.isDark) 0.16f else 0.09f),
+                border = BorderStroke(0.75.dp, primary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.per_app_game_template_active, gameTemplate!!.name),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = primary,
+                    )
+                    Text(
+                        text = stringResource(R.string.per_app_game_template_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         HyperSection(title = stringResource(R.string.per_app_mode_section)) {
             Row(
                 modifier = Modifier
