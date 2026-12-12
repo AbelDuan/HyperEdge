@@ -32,6 +32,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -65,6 +66,9 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 @Composable
+/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
+private const val SWIPE_REFERENCE_DP = 412f
+
 fun InteractivePhonePreview(
     config: EdgeConfig,
     selectedSide: EdgeSide,
@@ -483,12 +487,16 @@ private fun PhoneSilhouetteCanvas(
                     val dirSign = if (side == EdgeSide.LEFT) 1f else -1f
 
                     val rayAccent = if (selectedLength == SwipeLength.LONG) Color(0xFF7B61FF) else primary
+                    // Same physical distance the engine uses: percent × 412dp, expressed as a
+                    // fraction of this panel's width so the picture matches the real threshold.
+                    val panelWidthDp = LocalConfiguration.current.screenWidthDp.toFloat()
+                        .coerceAtLeast(200f)
                     val rayLen = if (selectedLength == SwipeLength.LONG) {
-                        val normLong = ((animatedLongTrigger - 20f) / (80f - 20f)).coerceIn(0f, 1f)
-                        w * (0.40f + normLong * 0.30f)
+                        val longPx = SWIPE_REFERENCE_DP * (animatedLongTrigger / 100f)
+                        w * (longPx / panelWidthDp).coerceIn(0.06f, 0.94f)
                     } else {
-                        val normShort = ((animatedTrigger - 8f) / (45f - 8f)).coerceIn(0f, 1f)
-                        w * (0.30f + normShort * 0.24f)
+                        val shortPx = SWIPE_REFERENCE_DP * (animatedTrigger / 100f)
+                        w * (shortPx / panelWidthDp).coerceIn(0.06f, 0.94f)
                     }
 
                     val sectorRadius = rayLen * 0.72f

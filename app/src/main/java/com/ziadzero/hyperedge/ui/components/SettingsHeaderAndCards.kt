@@ -536,9 +536,12 @@ internal fun EdgePreviewOverlay(
 
             val touchW = handle.widthDp.dp.toPx()
             val maxReach = (size.width - 16.dp.toPx()).coerceAtLeast(touchW)
-            val shortPx = (size.width * (config.triggerDistancePercent / 100f)).coerceIn(touchW, maxReach)
+            // Thresholds are resolved against a fixed 412dp reference in the engine, so the guide
+            // must be drawn on that same reference instead of "percent of this screen's width".
+            val referenceWidthPx = SWIPE_REFERENCE_DP.dp.toPx()
+            val shortPx = (referenceWidthPx * (config.triggerDistancePercent / 100f)).coerceIn(touchW, maxReach)
             val effectiveLongPct = maxOf(config.longSwipeDistancePercent, config.triggerDistancePercent + 6f)
-            val longPx = (size.width * (effectiveLongPct / 100f)).coerceIn(shortPx, maxReach)
+            val longPx = (referenceWidthPx * (effectiveLongPct / 100f)).coerceIn(shortPx, maxReach)
 
             fun drawAnimatedArrowGuide(
                 totalPx: Float,
