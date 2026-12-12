@@ -400,6 +400,9 @@ fun PerAppRulesScreen(
                 selection = emptySet()
                 showTemplateSheet = false
             },
+            onSetGameTemplate = { templateId ->
+                onConfigChange(config.copy(gameTemplateId = templateId))
+            },
         )
     }
 }
@@ -413,6 +416,7 @@ private fun TemplateSheet(
     onDelete: (String) -> Unit,
     onCreateFrom: (String) -> Unit,
     onMarkGames: () -> Unit,
+    onSetGameTemplate: (String?) -> Unit,
 ) {
     val defaultTemplateName = stringResource(R.string.template_default_name)
     AlertDialog(
@@ -454,6 +458,19 @@ private fun TemplateSheet(
                                 text = t.name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = if (config.gameTemplateId == t.id) {
+                                    stringResource(R.string.template_game_active)
+                                } else {
+                                    stringResource(R.string.template_set_game)
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onSetGameTemplate(if (config.gameTemplateId == t.id) null else t.id) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                             Text(
                                 text = stringResource(R.string.template_delete),

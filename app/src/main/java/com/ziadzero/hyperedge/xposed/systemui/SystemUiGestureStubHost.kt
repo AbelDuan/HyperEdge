@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.database.ContentObserver
@@ -89,6 +90,7 @@ internal object SystemUiGestureStubHost {
     @Volatile private var lastTouchRawX: Float = 0f
     @Volatile private var displayListener: DisplayManager.DisplayListener? = null
     @Volatile private var activeDisplaySignature: String = ""
+    private val gameFlagCache = HashMap<String, Boolean>()
     /** One stub pair per ON display, so folding never has to migrate a window between panels. */
     private val allStubViews = ArrayList<Pair<EdgeStubWindowView, EdgeStubWindowView>>()
     private var configCallbacks: ComponentCallbacks? = null
@@ -497,11 +499,25 @@ internal object SystemUiGestureStubHost {
         if (globalConfig === cachedGlobalConfig && fg == cachedFgKey) {
             return cachedResolvedConfig
         }
-        val next = EdgeConfigResolver.resolve(globalConfig, fg)
+        val next = EdgeConfigResolver.resolve(globalConfig, fg, systemIsGame = isSystemGamePackage(fg))
         cachedGlobalConfig = globalConfig
         cachedFgKey = fg
         cachedResolvedConfig = next
         return next
+    }
+
+    /** System game flag, cached per package; the game template applies to these as well. */
+    private fun isSystemGamePackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        gameFlagCache[pkg]?.let { return it }
+        val result = runCatching {
+            val pm = appContextRef?.packageManager ?: return@runCatching false
+            val ai = pm.getApplicationInfo(pkg, 0)
+            (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0 ||
+                ai.category == ApplicationInfo.CATEGORY_GAME
+        }.getOrDefault(false)
+        gameFlagCache[pkg] = result
+        return result
     }
 
     private fun updateActiveUi(config: EdgeConfig) {

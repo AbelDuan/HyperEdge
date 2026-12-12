@@ -188,6 +188,8 @@
     <string name="template_title_row">Templates (%1$d)</string>
     <string name="template_empty">No templates yet. Select configured apps and save them as a template.</string>
     <string name="template_delete">Delete</string>
+    <string name="template_set_game">Use for games</string>
+    <string name="template_game_active">Game rule ✓</string>
     <string name="template_selected_count">%1$d app(s) selected</string>
     <string name="template_mark_games">Mark as game (custom game mode)</string>
     <string name="template_save_from_selection">Save the selected app\'s rule as a template</string>

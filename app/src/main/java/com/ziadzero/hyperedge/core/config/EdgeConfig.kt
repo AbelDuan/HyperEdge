@@ -232,6 +232,8 @@ data class EdgeConfig(
     val templates: List<RuleTemplate> = emptyList(),
     /** Packages the user marked as games on top of the system's own game flags. */
     val customGamePackages: Set<String> = emptySet(),
+    /** Rule template applied to game packages that have no explicit rule of their own. */
+    val gameTemplateId: String? = null,
 ) {
     /** Applies the cover-screen overrides when the gesture runs on the small panel. */
     fun forPanel(innerPanel: Boolean): EdgeConfig {
@@ -352,6 +354,7 @@ data class EdgeConfig(
             for (t in templates) arr.put(t.toJsonObject())
             put("templates", arr)
         }
+        gameTemplateId?.let { put("gameTemplateId", it) }
         if (customGamePackages.isNotEmpty()) {
             val arr = JSONArray()
             for (pkg in customGamePackages) arr.put(pkg)
@@ -458,6 +461,7 @@ data class EdgeConfig(
                     appRules = parsedRules,
                     templates = parseTemplates(obj.optJSONArray("templates")),
                     customGamePackages = parseStringSet(obj.optJSONArray("customGames")),
+                    gameTemplateId = obj.optString("gameTemplateId", "").trim().takeIf { it.isNotEmpty() },
                 ).sanitized()
             }.getOrElse { EdgeConfig() }
         }

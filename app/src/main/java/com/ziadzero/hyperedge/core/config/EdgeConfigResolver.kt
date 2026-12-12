@@ -16,16 +16,24 @@ data class ResolvedEdgeConfig(
  */
 object EdgeConfigResolver {
 
-    fun resolve(globalConfig: EdgeConfig, foregroundPackage: String?): ResolvedEdgeConfig {
-        if (globalConfig.appRules.isEmpty() || foregroundPackage.isNullOrBlank()) {
-            return ResolvedEdgeConfig(
-                config = globalConfig,
-                isAppDisabled = false,
-                matchedPackage = null,
-            )
+    fun resolve(
+        globalConfig: EdgeConfig,
+        foregroundPackage: String?,
+        systemIsGame: Boolean = false,
+    ): ResolvedEdgeConfig {
+        if (foregroundPackage.isNullOrBlank()) {
+            return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)
         }
 
-        val rule = globalConfig.appRules[foregroundPackage]
+        // Explicit per-app rule wins; games fall back to the game template when one is chosen.
+        val explicit = globalConfig.appRules[foregroundPackage]
+        val rule = explicit ?: run {
+            if (!globalConfig.isGamePackage(foregroundPackage, systemIsGame)) return@run null
+            globalConfig.templateById(globalConfig.gameTemplateId)?.rule
+        }
+        if (rule == null && explicit == null && globalConfig.appRules.isEmpty()) {
+            return ResolvedEdgeConfig(config = globalConfig, isAppDisabled = false, matchedPackage = null)
+        }
         if (rule == null || rule.mode == AppRuleMode.INHERIT) {
             return ResolvedEdgeConfig(
                 config = globalConfig,
