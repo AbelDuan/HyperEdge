@@ -48,6 +48,14 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v2.0.2 (fork)
+
+- **外屏单独尺寸真正生效：** `addStubWindow` / `refreshStubWindow` 一直用全局手柄算窗口宽度，
+  外屏覆盖只影响了命中判定、没影响窗口本身，所以调「外屏 · 宽度」看着没反应。现在建窗与刷新
+  都先按面板合成配置。
+- **设置页说明当前屏幕：** 灵敏度区顶部会写明「内外屏共用」还是「只作用于内屏」，
+  并提示你在内屏还是外屏；开启外屏覆盖后，全局滑块标签追加「· 内屏」，避免误以为默认值管外屏。
+
 ## v2.0.1 (fork)
 
 - **图效与实际阈值不一致：** 手机预览与全屏叠加指示都把「百分比」按当前屏幕宽度画，
