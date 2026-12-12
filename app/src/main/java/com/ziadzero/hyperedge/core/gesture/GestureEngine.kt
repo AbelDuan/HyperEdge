@@ -46,6 +46,8 @@ class GestureEngine {
         private const val FAST_FLICK_MIN_OFFSET_DP = 20f
         private const val FAST_FLICK_TRIGGER_RATIO = 0.60f
         private const val RETREAT_GUARD_DP = 8f
+        /** Jitter tolerance around the long threshold once the long haptic has fired. */
+        private const val LONG_LATCH_RETREAT_DP = 20f
         private const val LONG_HYSTERESIS_PERCENT = 2.5f
         private const val MIN_LONG_GAP_PERCENT = 6f
         private const val MAX_PROGRESS = 1.35f
@@ -300,7 +302,13 @@ class GestureEngine {
         // before lifting used to silently downgrade it to the short action the user had already
         // been told they left.
         if (justEnteredLong) longLatched = true
-        if (longLatched) swipeLength = SwipeLength.LONG
+        // Keep the length once the long haptic fired, but only against small jitter near the
+        // threshold: a deliberate pull-back (well past the peak) still reverts to the short action,
+        // which is what the stock hysteresis test encodes.
+        val longRetreatPx = peakEffectiveOffset - effOffset
+        if (longLatched && longRetreatPx <= LONG_LATCH_RETREAT_DP * density) {
+            swipeLength = SwipeLength.LONG
+        }
 
         val action = handle.actionFor(currentDirection, swipeLength)
         val appPackage = handle.appPackageFor(currentDirection, swipeLength)
