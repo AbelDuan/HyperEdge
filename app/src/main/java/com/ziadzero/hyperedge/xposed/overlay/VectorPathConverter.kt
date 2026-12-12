@@ -101,6 +101,7 @@ internal object VectorPathConverter {
                     out.lineTo(px(node.horizontalEllipseRadius), py(node.verticalEllipseRadius))
                 }
                 is PathNode.Close -> out.close()
+                else -> Unit
             }
         }
     }
