@@ -213,3 +213,14 @@ UI 的「外屏单独设置距离 / 外屏单独尺寸」两个开关负责写�
 
 改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指示（`EdgePreviewOverlay`）
 必须传合成后的配置，并且要按"最后编辑哪一组"切换，否则会出现一边动一边不动的现象。
+
+## 长滑与短滑的判定（v1.7.1）
+
+| 量 | 基准 | 说明 |
+| --- | --- | --- |
+| `enterPx` | `swipeReference()`（412dp × density） | 越过即进入长滑并发长滑震动 |
+| `exitPx` | 同 `swipeReference()` | 低于它才回落成短滑；**两者必须同基准**，否则进入后任何回落都被判短滑 |
+| 抖动容忍 | `LONG_LATCH_RETREAT_DP = 20dp` | 进入长滑后，距峰值 20dp 内的回弹保持长滑 |
+| 反悔 | 回拉超过 20dp | 仍会降级成短滑（上游 `longSwipe_pullBackToShort_*` 用例保护这条路径） |
+
+改阈值时必须同时看 `GestureEngineTest` 里的 `longSwipe_*` 用例，它们固定了这三者的关系。
