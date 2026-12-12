@@ -57,13 +57,14 @@ import com.ziadzero.hyperedge.core.health.ModuleHealthStatus
 import com.ziadzero.hyperedge.core.health.ModuleScopePolicy
 import com.ziadzero.hyperedge.core.model.EdgeSide
 
-/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
-private const val SWIPE_REFERENCE_DP = 412f
 import com.ziadzero.hyperedge.core.update.UpdateReleaseInfo
 import com.ziadzero.hyperedge.ui.theme.LocalHyperColors
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** Must match GestureEngine.REFERENCE_WIDTH_DP. */
+private const val SWIPE_REFERENCE_DP = 412f
 
 @Composable
 internal fun SettingsHeaderBar(
