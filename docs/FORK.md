@@ -288,3 +288,23 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 
 更新检查分两条：本模块更新看 `AbelDuan/HyperEdge`，上游看 `Ziadzero0/HyperEdge` 并与
 `BuildConfig.UPSTREAM_BASE` 比较；`.github/workflows/upstream-check.yml` 每周也会比对 tag。
+
+## 边缘带必须用触摸坐标系（v1.4.0-fork.219 修的坑）
+
+折叠屏上 `WindowMetrics.currentWindowMetrics.bounds` 可能给出**安装方向**的尺寸：
+内屏物理 1672×2364，`bounds` 却是 2364×1672，而 `MotionEvent.rawX/rawY` 在 1672 宽的空间里。
+
+后果：右边缘带 = `[bounds.width - handleW*density, bounds.width]` = `[2320, 2364]`，
+手指在 x≈1670 起手永远落在带外，判定 `accepted=false`，手势"失效"——但模块、窗口、触摸全都正常。
+
+规则：
+
+- 屏幕尺寸一律取 `view.resources.displayMetrics`（与触摸同空间），不要用 `WindowMetrics` 推边缘。
+- 每个 stub 窗口必须问**自己 display** 的资源/尺寸，不能用 host 里某个全局 `WindowManager`。
+- 排查这类问题先看拒绝日志里的 `screen=` 与 `x=`：两者坐标系不一致一眼就能识破。
+
+## 单屏与折叠屏的配置呈现
+
+`DisplayManager.displays.size >= 2` → 折叠屏，显示两套（默认/内屏 + 外屏覆盖）；
+否则只有一套数值，外屏开关与「外屏 ·」滑块全部隐藏，提示文案改为「单屏设备：直接生效」。
+`EdgeConfig.forPanel(innerPanel)` 不变：无外屏时 `outer*` 为 null，天然只走默认值。
