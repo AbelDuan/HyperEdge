@@ -489,7 +489,23 @@ private fun MainSettingsContent(
     val localConfig = androidx.compose.ui.platform.LocalConfiguration.current
     val onInnerPanel = minOf(localConfig.screenWidthDp, localConfig.screenHeightDp) >= 500
     val activeHandle = config.handleFor(selectedSide)
-    val activeOuterHandle = if (selectedSide == EdgeSide.LEFT) config.outerLeftHandle else config.outerRightHandle
+    // A second panel only exists on a foldable. Without it the cover overrides are meaningless, so
+    // the screen shows a single set of values instead of two.
+    val displayManager = remember(context) {
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)
+    }
+    val hasCoverPanel = remember(displayManager) {
+        (displayManager?.displays?.size ?: 1) >= 2
+    }
+
+    val activeOuterHandle = if (!hasCoverPanel) {
+        null
+    } else if (selectedSide == EdgeSide.LEFT) {
+        config.outerLeftHandle
+    } else {
+        config.outerRightHandle
+    }
+    val outerTriggerActive = hasCoverPanel && config.outerScreenTriggerPercent != null
 
     // While any cover-panel override is on, the preview and its distance overlays must show the
     // cover values, otherwise the diagram sits still while the sliders move.
@@ -652,6 +668,7 @@ private fun MainSettingsContent(
                     },
                 )
                 HyperDivider()
+                if (hasCoverPanel) {
                 HyperToggleRow(
                     icon = HyperIcons.ScreenRotation,
                     iconTint = Color(0xFF4C8DFF),
@@ -672,6 +689,7 @@ private fun MainSettingsContent(
                         )
                     },
                 )
+                }
                 val outerHandle = activeOuterHandle
                 if (outerHandle != null) {
                     HyperSliderRow(
@@ -757,7 +775,8 @@ private fun MainSettingsContent(
             ) {
                 Text(
                     text = when {
-                        config.outerScreenTriggerPercent == null -> stringResource(R.string.panel_shared_hint)
+                        !hasCoverPanel -> stringResource(R.string.panel_single_hint)
+                        !outerTriggerActive -> stringResource(R.string.panel_shared_hint)
                         onInnerPanel -> stringResource(R.string.panel_split_hint)
                         else -> stringResource(R.string.panel_now_outer)
                     },
@@ -766,7 +785,7 @@ private fun MainSettingsContent(
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
                 )
                 HyperSliderRow(
-                    label = if (config.outerScreenTriggerPercent == null) {
+                    label = if (!outerTriggerActive) {
                         stringResource(R.string.slider_trigger_distance)
                     } else {
                         stringResource(R.string.slider_trigger_distance) + " · " + stringResource(R.string.panel_inner)
@@ -806,6 +825,7 @@ private fun MainSettingsContent(
                     )
                 }
                 HyperDivider()
+                if (hasCoverPanel) {
                 HyperToggleRow(
                     icon = HyperIcons.ScreenRotation,
                     iconTint = Color(0xFF4C8DFF),
@@ -830,6 +850,7 @@ private fun MainSettingsContent(
                         )
                     },
                 )
+                }
                 val outerShort = config.outerScreenTriggerPercent
                 if (outerShort != null) {
                     HyperSliderRow(
