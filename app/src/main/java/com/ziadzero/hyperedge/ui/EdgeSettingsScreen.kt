@@ -491,8 +491,9 @@ private fun MainSettingsContent(
     val activeHandle = config.handleFor(selectedSide)
     // A second panel only exists on a foldable. Without it the cover overrides are meaningless, so
     // the screen shows a single set of values instead of two.
-    val displayManager = remember(context) {
-        context.getSystemService(android.hardware.display.DisplayManager::class.java)
+    val panelContext = androidx.compose.ui.platform.LocalContext.current
+    val displayManager = remember(panelContext) {
+        panelContext.getSystemService(android.hardware.display.DisplayManager::class.java)
     }
     val hasCoverPanel = remember(displayManager) {
         (displayManager?.displays?.size ?: 1) >= 2
