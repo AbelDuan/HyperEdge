@@ -440,12 +440,15 @@ internal object LauncherGestureStubHook {
     }
 
     private fun currentScreenSize(stubView: View): Pair<Int, Int> {
+        // Same coordinate space as the touch events; WindowMetrics can report install-orientation
+        // bounds on a foldable and shift the edge bands.
         val dm = stubView.resources.displayMetrics
-        val wm = stubView.context.getSystemService(android.view.WindowManager::class.java)
-        val bounds = (wm ?: windowManager)?.currentWindowMetrics?.bounds
-        val w = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels
-        val h = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels
-        return w to h
+        if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+            return dm.widthPixels to dm.heightPixels
+        }
+        val bounds = (stubView.context.getSystemService(android.view.WindowManager::class.java)
+            ?: windowManager)?.currentWindowMetrics?.bounds
+        return (bounds?.width() ?: stubView.width) to (bounds?.height() ?: stubView.height)
     }
 
     private fun resolveSide(stubView: View): EdgeSide? {

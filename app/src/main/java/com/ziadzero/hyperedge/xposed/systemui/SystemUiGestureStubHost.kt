@@ -671,14 +671,18 @@ internal object SystemUiGestureStubHost {
     }
 
     private fun currentScreenSize(view: View): Pair<Int, Int> {
+        // displayMetrics is the same coordinate space as MotionEvent.rawX/rawY. WindowMetrics is
+        // not: on this foldable the inner panel reports install-orientation bounds (2364x1672) while
+        // touches arrive in the 1672-wide space, which put the right-edge band at x>=2320 and made
+        // every swipe near x=1670 get rejected.
         val dm = view.resources.displayMetrics
-        // The window's own display, not the host's first one: a foldable has several panels and
-        // the global WindowManager reports the inner panel in its natural (landscape) bounds, which
-        // pushed the right-edge band far outside the panel the finger was actually on.
-        val wm = view.context.getSystemService(WindowManager::class.java)
-        val bounds = wm?.currentWindowMetrics?.bounds
-        val w = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels
-        val h = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels
+        if (dm.widthPixels > 0 && dm.heightPixels > 0) {
+            return dm.widthPixels to dm.heightPixels
+        }
+        val bounds = view.context.getSystemService(WindowManager::class.java)
+            ?.currentWindowMetrics?.bounds
+        val w = bounds?.width()?.takeIf { it > 0 } ?: view.width
+        val h = bounds?.height()?.takeIf { it > 0 } ?: view.height
         return w to h
     }
 
