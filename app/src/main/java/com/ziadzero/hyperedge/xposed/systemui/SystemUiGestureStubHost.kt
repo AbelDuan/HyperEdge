@@ -812,6 +812,19 @@ internal object SystemUiGestureStubHost {
                         EdgeLog.i("SystemUI stub received first touch on $side (accepted=$accepted)")
                     }
                     if (!accepted) {
+                        // One line per rejection so a "gestures stopped working" report can be
+                        // diagnosed from logcat without guessing which gate refused the touch.
+                        EdgeLog.i(
+                            "stub DOWN rejected side=$side x=${event.rawX} y=${event.rawY} " +
+                                "screen=${screenW}x$screenH d=$density land=$isLandscape " +
+                                "master=${effectiveConfig.masterEnabled} " +
+                                "handleW=${side?.let { effectiveConfig.handleFor(it).widthDp }} " +
+                                "handleEnabled=${side?.let { effectiveConfig.handleFor(it).enabled }} " +
+                                "landBlocked=${isLandscape && effectiveConfig.disableInLandscape} " +
+                                "ctxNull=${appContextRef == null} " +
+                                "keyguard=${keyguardManager?.isKeyguardLocked} " +
+                                "gestureNav=${appContextRef?.let { SystemGestureGuard.isSystemGestureNavEnabled(it) }}",
+                        )
                         requestRedirect(event)
                     }
                     true
