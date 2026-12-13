@@ -47,13 +47,18 @@ jobs:
           IFS='.' read -r MAJ MIN PAT <<< "$CORE"
           MAJ=${MAJ:-1}; MIN=${MIN:-0}; PAT=${PAT:-0}
 
+          # Fork builds are tagged <upstream>-fork.<n>; n must drive versionCode, otherwise every
+          # release would share one code and Android would refuse the update.
           OFFSET=99
           PRERELEASE="false"
+          FORK_BUILD=""
           if [[ "$RAW_VER" == *-* ]]; then
             PRE="${RAW_VER#*-}"
             NUM=$(echo "$PRE" | grep -oE '[0-9]+$' || echo "1")
             PRERELEASE="true"
-            if [[ "$PRE" == alpha* ]]; then
+            if [[ "$PRE" == fork.* ]]; then
+              FORK_BUILD="$NUM"
+            elif [[ "$PRE" == alpha* ]]; then
               OFFSET=$((NUM))
             elif [[ "$PRE" == beta* ]]; then
               OFFSET=$((20 + NUM))
@@ -63,7 +68,14 @@ jobs:
               OFFSET=10
             fi
           fi
-          VER_CODE=$((MAJ * 100000 + MIN * 1000 + PAT * 100 + OFFSET))
+          if [ -n "$FORK_BUILD" ]; then
+            # <up>.<fork>: 1.4.0 + build 214 -> 10400214, monotonic while the build number grows
+            # and still ordered across upstream bumps (1.5.0 -> 10500214).
+            VER_CODE=$((MAJ * 10000000 + MIN * 100000 + PAT * 10000 + FORK_BUILD))
+            PRERELEASE="false"
+          else
+            VER_CODE=$((MAJ * 100000 + MIN * 1000 + PAT * 100 + OFFSET))
+          fi
 
           echo "version_name=$RAW_VER" >> "$GITHUB_OUTPUT"
           echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
