@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.ziadzero.hyperedge.BuildConfig
 import com.ziadzero.hyperedge.R
@@ -174,7 +175,18 @@ fun InfoScreen(
             InfoKeyValueRow(
                 label = stringResource(R.string.info_developer),
                 value = BuildConfig.DEVELOPER_NAME,
-                valueColor = MaterialTheme.colorScheme.onSurface,
+                valueColor = primary,
+                underlined = true,
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/" + BuildConfig.UPSTREAM_REPO),
+                            )
+                        )
+                    }
+                },
             )
             HyperDivider()
             Row(
@@ -383,10 +395,13 @@ private fun InfoKeyValueRow(
     label: String,
     value: String,
     valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: (() -> Unit)? = null,
+    underlined: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -401,6 +416,7 @@ private fun InfoKeyValueRow(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = valueColor,
+            textDecoration = if (underlined) TextDecoration.Underline else null,
             fontWeight = FontWeight.Medium,
         )
     }
