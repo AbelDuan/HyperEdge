@@ -441,7 +441,8 @@ internal object LauncherGestureStubHook {
 
     private fun currentScreenSize(stubView: View): Pair<Int, Int> {
         val dm = stubView.resources.displayMetrics
-        val bounds = windowManager?.currentWindowMetrics?.bounds
+        val wm = stubView.context.getSystemService(android.view.WindowManager::class.java)
+        val bounds = (wm ?: windowManager)?.currentWindowMetrics?.bounds
         val w = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels
         val h = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels
         return w to h

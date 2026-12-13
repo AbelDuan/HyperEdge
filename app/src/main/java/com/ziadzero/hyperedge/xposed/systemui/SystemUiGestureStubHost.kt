@@ -672,7 +672,11 @@ internal object SystemUiGestureStubHost {
 
     private fun currentScreenSize(view: View): Pair<Int, Int> {
         val dm = view.resources.displayMetrics
-        val bounds = windowManager?.currentWindowMetrics?.bounds
+        // The window's own display, not the host's first one: a foldable has several panels and
+        // the global WindowManager reports the inner panel in its natural (landscape) bounds, which
+        // pushed the right-edge band far outside the panel the finger was actually on.
+        val wm = view.context.getSystemService(WindowManager::class.java)
+        val bounds = wm?.currentWindowMetrics?.bounds
         val w = bounds?.width()?.takeIf { it > 0 } ?: dm.widthPixels
         val h = bounds?.height()?.takeIf { it > 0 } ?: dm.heightPixels
         return w to h
