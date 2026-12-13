@@ -79,6 +79,8 @@
     <string name="toggle_landscape_sub">全屏看视频和玩游戏时暂停</string>
     <string name="toggle_badge">显示动作名称</string>
     <string name="toggle_badge_sub">滑动过程中显示文字提示</string>
+    <string name="toggle_verbose_log">详细日志</string>
+    <string name="toggle_verbose_log_sub">把每次手势的判定过程写进 logcat；关闭时保持安静</string>
 
     <string name="reset_defaults">恢复默认设置</string>
     <string name="reset_confirm_title">恢复默认设置？</string>

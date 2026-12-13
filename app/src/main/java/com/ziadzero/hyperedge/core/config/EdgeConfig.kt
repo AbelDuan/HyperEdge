@@ -215,6 +215,8 @@ data class EdgeConfig(
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
     val showActionBadge: Boolean = false,
+    /** Write per-gesture debug traces to logcat; off in normal use. */
+    val verboseLogging: Boolean = false,
     /**
      * Cover-screen distance overrides. The inner panel and the cover panel have different
      * densities and widths, so one percentage pair cannot feel identical on both; null keeps the
@@ -355,6 +357,7 @@ data class EdgeConfig(
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
         put("showActionBadge", showActionBadge)
+        put("verboseLogging", verboseLogging)
         outerScreenTriggerPercent?.let { put("outerScreenTriggerPercent", it.toDouble()) }
         outerScreenLongSwipePercent?.let { put("outerScreenLongSwipePercent", it.toDouble()) }
         outerLeftHandle?.let { put("outerLeftHandle", it.toJsonObject()) }
@@ -447,6 +450,7 @@ data class EdgeConfig(
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
                     disableInLandscape = obj.optBoolean("disableInLandscape", true),
                     showActionBadge = obj.optBoolean("showActionBadge", false),
+                    verboseLogging = obj.optBoolean("verboseLogging", false),
                     outerScreenTriggerPercent = if (obj.has("outerScreenTriggerPercent")) {
                         obj.optDouble("outerScreenTriggerPercent").toFloat()
                     } else {

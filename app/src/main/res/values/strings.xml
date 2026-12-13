@@ -79,6 +79,8 @@
     <string name="toggle_landscape_sub">Pause in fullscreen videos and games</string>
     <string name="toggle_badge">Show action name</string>
     <string name="toggle_badge_sub">Show label while swiping</string>
+    <string name="toggle_verbose_log">Detailed logs</string>
+    <string name="toggle_verbose_log_sub">Write per-gesture traces to logcat (off keeps it quiet)</string>
 
     <string name="reset_defaults">Reset settings</string>
     <string name="reset_confirm_title">Reset settings?</string>

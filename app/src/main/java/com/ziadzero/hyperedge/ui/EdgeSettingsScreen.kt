@@ -933,6 +933,16 @@ private fun MainSettingsContent(
                     enabled = config.masterEnabled,
                     onCheckedChange = { onConfigChange(config.copy(showActionBadge = it)) },
                 )
+                HyperDivider()
+                HyperToggleRow(
+                    icon = HyperIcons.Info,
+                    iconTint = Color(0xFF8892A6),
+                    title = stringResource(R.string.toggle_verbose_log),
+                    subtitle = stringResource(R.string.toggle_verbose_log_sub),
+                    checked = config.verboseLogging,
+                    enabled = true,
+                    onCheckedChange = { onConfigChange(config.copy(verboseLogging = it)) },
+                )
 
             }
 

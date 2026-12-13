@@ -337,7 +337,7 @@ internal object SystemUiGestureStubHost {
             addStubWindow(wm, left)
             addStubWindow(wm, right)
             allStubViews += left to right
-            EdgeLog.i("Stub windows attached to display ${display.displayId} (${display.name})")
+            EdgeLog.warn("Stub windows attached to display ${display.displayId} (${display.name})")
         }
         val first = allStubViews.firstOrNull() ?: return false
         leftView = first.first
@@ -822,7 +822,7 @@ internal object SystemUiGestureStubHost {
                     if (!accepted) {
                         // One line per rejection so a "gestures stopped working" report can be
                         // diagnosed from logcat without guessing which gate refused the touch.
-                        EdgeLog.i(
+                        EdgeLog.d(
                             "stub DOWN rejected side=$side x=${event.rawX} y=${event.rawY} " +
                                 "screen=${screenW}x$screenH d=$density land=$isLandscape " +
                                 "master=${effectiveConfig.masterEnabled} " +

@@ -31,7 +31,7 @@ class HyperEdgeModule : XposedModule() {
         HostDiagnostics.initProcess(pkg = "", proc = param.processName, versionCode = BuildConfig.VERSION_CODE)
         ConfigBridge.attach(this)
         HostIpcEndpoint.attach(this)
-        EdgeLog.i("Loaded HyperEdge on ${frameworkName} (API ${apiVersion}) in ${param.processName}")
+        EdgeLog.warn("Loaded HyperEdge on ${frameworkName} (API ${apiVersion}) in ${param.processName}")
     }
 
     override fun onPackageReady(param: XposedModuleInterface.PackageReadyParam) {

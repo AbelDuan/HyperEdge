@@ -30,12 +30,14 @@ internal object ConfigBridge {
         remotePrefs = prefs
         if (prefs != null) {
             currentConfig = readFromPrefs(prefs)
+            EdgeLog.verbose = currentConfig.verboseLogging
             notifyListeners(currentConfig)
 
             val changeListener = SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
                 if (key == null || key == EdgePrefs.KEY_CONFIG_JSON) {
                     val updated = readFromPrefs(sp)
                     currentConfig = updated
+                    EdgeLog.verbose = updated.verboseLogging
                     notifyListeners(updated)
                 }
             }
@@ -48,6 +50,7 @@ internal object ConfigBridge {
         val prefs = remotePrefs ?: return currentConfig
         val updated = readFromPrefs(prefs)
         currentConfig = updated
+        EdgeLog.verbose = updated.verboseLogging
         notifyListeners(updated)
         return updated
     }
