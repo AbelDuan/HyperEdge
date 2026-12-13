@@ -42,6 +42,24 @@ jobs:
             echo "Fork is up to date with upstream." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Compare upstream release tag with the fork's base
+        shell: bash
+        run: |
+          # The fork's versionName starts with the upstream release it is based on
+          # (1.4.0-fork.N), so the numbers alone tell whether upstream moved ahead.
+          BASE=$(grep -oP 'upstreamBase.*orElse\("\K[0-9.]+' app/build.gradle.kts | head -1)
+          LATEST=$(curl -fsSL -H 'User-Agent: hyperedge-ci'             https://api.github.com/repos/Ziadzero0/HyperEdge/releases/latest | grep -oP '"tag_name"\s*:\s*"\K[^"]+' | head -1)
+          {
+            echo ""
+            echo "### Release tags"
+            echo ""
+            echo "- fork base: **$BASE**"
+            echo "- upstream latest: **${LATEST:-unknown}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$LATEST" ] && [ "$LATEST" != "v$BASE" ] && [ "$LATEST" != "$BASE" ]; then
+            echo "::warning title=Upstream released $LATEST::Bump upstreamBase in app/build.gradle.kts after merging."
+          fi
+
       - name: Verify the sidebar patch still applies cleanly
         shell: bash
         run: |

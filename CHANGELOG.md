@@ -48,6 +48,20 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.4.0-fork.214 (fork)
+
+### 版本号改成「上游基线 + fork 构建号」
+- 之前 fork 用 2.x 自增，版本号永远高于上游（v1.4.0），任何按版本号比对上游的检查都会得出
+  「已是最新」，因此发现不了上游发版。现在 `versionName` 是 `1.4.0-fork.214`：
+  **前缀 = 当前基于的上游版本**，`fork.N` 是本 fork 的构建序号。
+- `build.gradle.kts` 里 `upstreamBase` 与 `forkBuild` 两个属性分别控制这两段；合入上游新版本时
+  只需把 `upstreamBase` 改成新 tag、`forkBuild` 递增，版本号即自动反映"已合入到哪一版"。
+- 更新检查拆分：本模块更新看 `AbelDuan/HyperEdge`，**上游更新**看 `Ziadzero0/HyperEdge`
+  并与 `UPSTREAM_BASE` 比较，落后时给出可合入的 tag。
+- 关于页显示「基于上游 1.4.0」。
+- `upstream-check.yml` 增加 tag 对比：上游 release tag 与 `upstreamBase` 不一致时告警。
+- 包名保持 `io.github.ziadzero0.hyperedge` 不变，与上游一致（LSPosed 作用域、模块识别不受影响）。
+
 ## v2.1.2 (fork)
 
 - **回滚「显示动作图标」：** 指示条上的图标渲染效果不稳定，按需求移除该选项及其绘制路径，
