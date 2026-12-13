@@ -29,8 +29,20 @@ object GitHubUpdateChecker {
     private const val KEY_CACHE_BETA = "cached_release_beta"
 
     private const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
-    private const val URL_LATEST_STABLE = "https://api.github.com/repos/Ziadzero0/HyperEdge/releases/latest"
-    private const val URL_RELEASES_ALL = "https://api.github.com/repos/Ziadzero0/HyperEdge/releases?per_page=10"
+    private const val URL_LATEST_STABLE = "https://api.github.com/repos/AbelDuan/HyperEdge/releases/latest"
+    private const val URL_RELEASES_ALL = "https://api.github.com/repos/AbelDuan/HyperEdge/releases?per_page=10"
+
+    /**
+     * Upstream (the project this fork tracks) compared against [BuildConfig.UPSTREAM_BASE] - the
+     * version this build was derived from. Version names start with that base on purpose, so a plain
+     * comparison is enough to notice upstream moving ahead.
+     */
+    data class UpstreamState(
+        val latestTag: String?,
+        val baseTag: String = BuildConfig.UPSTREAM_BASE,
+    ) {
+        val hasUpdate: Boolean get() = latestTag != null
+    }
 
     sealed class UpdateState {
         data object Idle : UpdateState()
@@ -99,6 +111,41 @@ object GitHubUpdateChecker {
         Thread {
             val state = performNetworkCheck(appCtx, includeBeta, sp)
             mainHandler.post { onState(state) }
+        }.start()
+    }
+
+    /** Queries the upstream repo; reports a tag only when it is newer than the build's base. */
+    fun checkUpstream(onResult: (UpstreamState) -> Unit) {
+        Thread {
+            val baseTag = BuildConfig.UPSTREAM_BASE
+            var conn: HttpURLConnection? = null
+            val state = try {
+                val url = "https://api.github.com/repos/" + BuildConfig.UPSTREAM_REPO + "/releases/latest"
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "HyperEdge/" + BuildConfig.VERSION_NAME)
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val tag = org.json.JSONObject(body).optString("tag_name", "").trim()
+                    val latest = com.ziadzero.hyperedge.core.update.SemanticVersion.parse(tag)
+                    val base = com.ziadzero.hyperedge.core.update.SemanticVersion.parse(baseTag)
+                    UpstreamState(
+                        latestTag = if (latest != null && base != null && latest > base) tag else null,
+                        baseTag = baseTag,
+                    )
+                } else {
+                    UpstreamState(latestTag = null, baseTag = baseTag)
+                }
+            } catch (t: Throwable) {
+                UpstreamState(latestTag = null, baseTag = baseTag)
+            } finally {
+                conn?.disconnect()
+            }
+            mainHandler.post { onResult(state) }
         }.start()
     }
 

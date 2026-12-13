@@ -107,6 +107,7 @@
     <string name="info_title">关于</string>
     <string name="info_developer">开发者</string>
     <string name="info_github">GitHub</string>
+    <string name="info_upstream_base">基于上游 %1$s</string>
     <string name="info_repo_name">AbelDuan/HyperEdge</string>
     <string name="info_status">LSPosed</string>
     <string name="info_host_mode">宿主模式</string>

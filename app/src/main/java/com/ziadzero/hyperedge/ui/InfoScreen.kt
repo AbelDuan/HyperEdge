@@ -155,6 +155,12 @@ fun InfoScreen(
                     color = primary,
                     fontWeight = FontWeight.SemiBold,
                 )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.info_upstream_base, BuildConfig.UPSTREAM_BASE),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.xposed_description),

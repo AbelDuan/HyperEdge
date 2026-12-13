@@ -20,8 +20,12 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
 val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
 val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 
-val appVersionName = providers.gradleProperty("versionName").orElse("2.1.2").get()
-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 201200
+// The version name deliberately starts with the upstream release this fork is based on, so any
+// "is there a newer upstream?" check can compare plain version numbers instead of commit SHAs.
+val upstreamBase = providers.gradleProperty("upstreamBase").orElse("1.4.0").get()
+val forkBuild = providers.gradleProperty("forkBuild").orElse("213").get()
+val appVersionName = providers.gradleProperty("versionName").orElse("$upstreamBase-fork.$forkBuild").get()
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 201300
 
 android {
     namespace = "com.ziadzero.hyperedge"
@@ -42,6 +46,9 @@ android {
         versionName = appVersionName
 
         buildConfigField("String", "REPO_URL", "\"https://github.com/AbelDuan/HyperEdge\"")
+        buildConfigField("String", "UPSTREAM_REPO", "\"Ziadzero0/HyperEdge\"")
+        buildConfigField("String", "UPSTREAM_BASE", "\"$upstreamBase\"")
+        buildConfigField("String", "FORK_BUILD", "\"$forkBuild\"")
         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
 
         ndk {
