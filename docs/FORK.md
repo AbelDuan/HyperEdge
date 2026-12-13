@@ -259,3 +259,32 @@ appRules[pkg]  >  gameRule（该包是游戏时）  >  游戏模板  >  全局
   排查需要抓滑动瞬间的截图，而 `input motionevent` 注入到不了 overlay 窗口、用户也难以在滑动中
   截屏，定位成本过高。结论：指示条只保留文字徽标（`showActionBadge`）。
   若要重做，别走 Path 转换，改为在 App 侧把图标渲染成 PNG 资源随包分发。
+
+## 版本号方案（v1.4.0-fork.215 起）
+
+`versionName` = `<上游基线>-fork.<构建号>`，例如 `1.4.0-fork.215`：
+
+| 段 | 含义 | 谁维护 |
+| --- | --- | --- |
+| `1.4.0` | 当前基于的上游 release tag | 合入上游新版本时改 `upstreamBase` |
+| `fork.215` | 本 fork 的构建序号 | 每次发布 +1（`forkBuild`） |
+
+为什么这么定：fork 之前用 2.x 自增，版本号永远高于上游（v1.4.0），任何"比较版本号看上游
+有没有更新"的检查都会得到「已是最新」，从而漏掉上游发版。把上游版本放在前缀，纯数字比较即可
+发现上游前进。
+
+`versionCode` 由 `release.yml` 从 tag 派生：
+
+```
+MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
+1.4.0-fork.215 -> 10400215
+1.5.0-fork.220 -> 10500220   （上游升级后仍然更大）
+```
+
+注意：`fork.<n>` 后缀不被识别时（早期 bug）所有版本会塌成同一个 versionCode，Android 会拒绝
+升级；改动这段逻辑后务必用两个相邻 tag 验证 versionCode 递增。
+
+包名保持 `io.github.ziadzero0.hyperedge`，与上游一致。
+
+更新检查分两条：本模块更新看 `AbelDuan/HyperEdge`，上游看 `Ziadzero0/HyperEdge` 并与
+`BuildConfig.UPSTREAM_BASE` 比较；`.github/workflows/upstream-check.yml` 每周也会比对 tag。

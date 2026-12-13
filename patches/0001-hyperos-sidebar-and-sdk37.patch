@@ -1,11 +1,65 @@
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index 4b60660..636fd55 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -47,13 +47,18 @@ jobs:
+           IFS='.' read -r MAJ MIN PAT <<< "$CORE"
+           MAJ=${MAJ:-1}; MIN=${MIN:-0}; PAT=${PAT:-0}
+ 
++          # Fork builds are tagged <upstream>-fork.<n>; n must drive versionCode, otherwise every
++          # release would share one code and Android would refuse the update.
+           OFFSET=99
+           PRERELEASE="false"
++          FORK_BUILD=""
+           if [[ "$RAW_VER" == *-* ]]; then
+             PRE="${RAW_VER#*-}"
+             NUM=$(echo "$PRE" | grep -oE '[0-9]+$' || echo "1")
+             PRERELEASE="true"
+-            if [[ "$PRE" == alpha* ]]; then
++            if [[ "$PRE" == fork.* ]]; then
++              FORK_BUILD="$NUM"
++            elif [[ "$PRE" == alpha* ]]; then
+               OFFSET=$((NUM))
+             elif [[ "$PRE" == beta* ]]; then
+               OFFSET=$((20 + NUM))
+@@ -63,7 +68,14 @@ jobs:
+               OFFSET=10
+             fi
+           fi
+-          VER_CODE=$((MAJ * 100000 + MIN * 1000 + PAT * 100 + OFFSET))
++          if [ -n "$FORK_BUILD" ]; then
++            # <up>.<fork>: 1.4.0 + build 214 -> 10400214, monotonic while the build number grows
++            # and still ordered across upstream bumps (1.5.0 -> 10500214).
++            VER_CODE=$((MAJ * 10000000 + MIN * 100000 + PAT * 10000 + FORK_BUILD))
++            PRERELEASE="false"
++          else
++            VER_CODE=$((MAJ * 100000 + MIN * 1000 + PAT * 100 + OFFSET))
++          fi
+ 
+           echo "version_name=$RAW_VER" >> "$GITHUB_OUTPUT"
+           echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
 diff --git a/CHANGELOG.md b/CHANGELOG.md
-index 04778c3..8d2a2e1 100644
+index 04778c3..17f6abb 100644
 --- a/CHANGELOG.md
 +++ b/CHANGELOG.md
-@@ -47,3 +47,239 @@
+@@ -47,3 +47,253 @@
  - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
  - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
  - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
++
++## v1.4.0-fork.214 (fork)
++
++### 版本号改成「上游基线 + fork 构建号」
++- 之前 fork 用 2.x 自增，版本号永远高于上游（v1.4.0），任何按版本号比对上游的检查都会得出
++  「已是最新」，因此发现不了上游发版。现在 `versionName` 是 `1.4.0-fork.214`：
++  **前缀 = 当前基于的上游版本**，`fork.N` 是本 fork 的构建序号。
++- `build.gradle.kts` 里 `upstreamBase` 与 `forkBuild` 两个属性分别控制这两段；合入上游新版本时
++  只需把 `upstreamBase` 改成新 tag、`forkBuild` 递增，版本号即自动反映"已合入到哪一版"。
++- 更新检查拆分：本模块更新看 `AbelDuan/HyperEdge`，**上游更新**看 `Ziadzero0/HyperEdge`
++  并与 `UPSTREAM_BASE` 比较，落后时给出可合入的 tag。
++- 关于页显示「基于上游 1.4.0」。
++- `upstream-check.yml` 增加 tag 对比：上游 release tag 与 `upstreamBase` 不一致时告警。
++- 包名保持 `io.github.ziadzero0.hyperedge` 不变，与上游一致（LSPosed 作用域、模块识别不受影响）。
 +
 +## v2.1.2 (fork)
 +
@@ -286,17 +340,21 @@ index 6b56061..f06b356 100644
     - **System UI** (`com.android.systemui`)
     - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 64b881d..98a1a54 100644
+index 64b881d..619dfbc 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -20,21 +20,28 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+@@ -20,21 +20,35 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
  val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
  val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
  
 -val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
 -val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
-+val appVersionName = providers.gradleProperty("versionName").orElse("2.1.2").get()
-+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 201200
++// The version name deliberately starts with the upstream release this fork is based on, so any
++// "is there a newer upstream?" check can compare plain version numbers instead of commit SHAs.
++val upstreamBase = providers.gradleProperty("upstreamBase").orElse("1.4.0").get()
++val forkBuild = providers.gradleProperty("forkBuild").orElse("215").get()
++val appVersionName = providers.gradleProperty("versionName").orElse("$upstreamBase-fork.$forkBuild").get()
++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 10400215
  
  android {
      namespace = "com.ziadzero.hyperedge"
@@ -321,6 +379,9 @@ index 64b881d..98a1a54 100644
  
 -        buildConfigField("String", "REPO_URL", "\"https://github.com/Ziadzero0/HyperEdge\"")
 +        buildConfigField("String", "REPO_URL", "\"https://github.com/AbelDuan/HyperEdge\"")
++        buildConfigField("String", "UPSTREAM_REPO", "\"Ziadzero0/HyperEdge\"")
++        buildConfigField("String", "UPSTREAM_BASE", "\"$upstreamBase\"")
++        buildConfigField("String", "FORK_BUILD", "\"$forkBuild\"")
          buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
  
          ndk {
@@ -791,6 +852,75 @@ index 6654ca6..9d169fc 100644
      SCREEN_OFF("screen_off"),
      SCREENSHOT("screenshot"),
      LAUNCH_APP("launch_app"),
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt b/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt
+index 055f222..e3727ca 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt
+@@ -29,8 +29,20 @@ object GitHubUpdateChecker {
+     private const val KEY_CACHE_BETA = "cached_release_beta"
+ 
+     private const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+-    private const val URL_LATEST_STABLE = "https://api.github.com/repos/Ziadzero0/HyperEdge/releases/latest"
+-    private const val URL_RELEASES_ALL = "https://api.github.com/repos/Ziadzero0/HyperEdge/releases?per_page=10"
++    private const val URL_LATEST_STABLE = "https://api.github.com/repos/AbelDuan/HyperEdge/releases/latest"
++    private const val URL_RELEASES_ALL = "https://api.github.com/repos/AbelDuan/HyperEdge/releases?per_page=10"
++
++    /**
++     * Upstream (the project this fork tracks) compared against [BuildConfig.UPSTREAM_BASE] - the
++     * version this build was derived from. Version names start with that base on purpose, so a plain
++     * comparison is enough to notice upstream moving ahead.
++     */
++    data class UpstreamState(
++        val latestTag: String?,
++        val baseTag: String = BuildConfig.UPSTREAM_BASE,
++    ) {
++        val hasUpdate: Boolean get() = latestTag != null
++    }
+ 
+     sealed class UpdateState {
+         data object Idle : UpdateState()
+@@ -102,6 +114,41 @@ object GitHubUpdateChecker {
+         }.start()
+     }
+ 
++    /** Queries the upstream repo; reports a tag only when it is newer than the build's base. */
++    fun checkUpstream(onResult: (UpstreamState) -> Unit) {
++        Thread {
++            val baseTag = BuildConfig.UPSTREAM_BASE
++            var conn: HttpURLConnection? = null
++            val state = try {
++                val url = "https://api.github.com/repos/" + BuildConfig.UPSTREAM_REPO + "/releases/latest"
++                conn = (URL(url).openConnection() as HttpURLConnection).apply {
++                    requestMethod = "GET"
++                    connectTimeout = 8000
++                    readTimeout = 8000
++                    setRequestProperty("Accept", "application/vnd.github+json")
++                    setRequestProperty("User-Agent", "HyperEdge/" + BuildConfig.VERSION_NAME)
++                }
++                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
++                    val body = conn.inputStream.bufferedReader().use { it.readText() }
++                    val tag = org.json.JSONObject(body).optString("tag_name", "").trim()
++                    val latest = com.ziadzero.hyperedge.core.update.SemanticVersion.parse(tag)
++                    val base = com.ziadzero.hyperedge.core.update.SemanticVersion.parse(baseTag)
++                    UpstreamState(
++                        latestTag = if (latest != null && base != null && latest > base) tag else null,
++                        baseTag = baseTag,
++                    )
++                } else {
++                    UpstreamState(latestTag = null, baseTag = baseTag)
++                }
++            } catch (t: Throwable) {
++                UpstreamState(latestTag = null, baseTag = baseTag)
++            } finally {
++                conn?.disconnect()
++            }
++            mainHandler.post { onResult(state) }
++        }.start()
++    }
++
+     private fun performNetworkCheck(
+         context: Context,
+         includeBeta: Boolean,
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
 index 9833991..740c566 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
@@ -1318,6 +1448,23 @@ index dcc0308..f6f2b18 100644
              highlightedSide = selectedSide,
              mode = previewMode,
              modifier = Modifier.fillMaxSize(),
+diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt
+index b497a29..8fcbe70 100644
+--- a/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt
++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt
+@@ -155,6 +155,12 @@ fun InfoScreen(
+                     color = primary,
+                     fontWeight = FontWeight.SemiBold,
+                 )
++                Spacer(Modifier.height(2.dp))
++                Text(
++                    text = stringResource(R.string.info_upstream_base, BuildConfig.UPSTREAM_BASE),
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                )
+                 Spacer(Modifier.height(6.dp))
+                 Text(
+                     text = stringResource(R.string.xposed_description),
 diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
 index 7d95eb4..55c91cc 100644
 --- a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
@@ -2761,7 +2908,7 @@ index 00fbd7d..d654d89 100644
      <string name="action_screenshot">لقطة شاشة</string>
      <string name="action_launch_app">فتح تطبيق</string>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index 617fb9c..5b68a0f 100644
+index 617fb9c..c6d8d0d 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
 @@ -58,7 +58,20 @@
@@ -2785,16 +2932,17 @@ index 617fb9c..5b68a0f 100644
      <string name="toggle_haptic">Vibration</string>
      <string name="toggle_haptic_sub">Vibrate when gesture triggers</string>
      <string name="toggle_landscape">Disable in landscape</string>
-@@ -94,7 +107,7 @@
+@@ -94,7 +107,8 @@
      <string name="info_title">About</string>
      <string name="info_developer">Developer</string>
      <string name="info_github">GitHub</string>
 -    <string name="info_repo_name">Ziadzero0/HyperEdge</string>
++    <string name="info_upstream_base">based on upstream %1$s</string>
 +    <string name="info_repo_name">AbelDuan/HyperEdge</string>
      <string name="info_status">LSPosed</string>
      <string name="info_host_mode">Host mode</string>
      <string name="info_host_launcher">Launcher · GestureStub</string>
-@@ -158,6 +171,7 @@
+@@ -158,6 +172,7 @@
      <string name="action_floating_window">Floating window</string>
      <string name="action_one_handed">One-handed mode</string>
      <string name="action_split_screen">Split screen</string>
@@ -2802,7 +2950,7 @@ index 617fb9c..5b68a0f 100644
      <string name="action_screen_off">Lock screen</string>
      <string name="action_screenshot">Screenshot</string>
      <string name="action_launch_app">Open app</string>
-@@ -176,6 +190,26 @@
+@@ -176,6 +191,26 @@
      <string name="pick_app_empty">No matching apps</string>
  
      <string name="per_app_card_title">Per-app rules</string>
@@ -2829,7 +2977,7 @@ index 617fb9c..5b68a0f 100644
      <string name="per_app_card_desc_none">Customize or disable per app</string>
      <string name="per_app_card_desc_count">%1$d configured</string>
      <string name="per_app_title">Per-app rules</string>
-@@ -191,6 +225,7 @@
+@@ -191,6 +226,7 @@
  
      <string name="per_app_mode_section">Rule mode</string>
      <string name="per_app_mode_inherit">Default</string>
@@ -2884,10 +3032,10 @@ index d8955df..2aa9367 100644
          assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
 diff --git a/docs/FORK.md b/docs/FORK.md
 new file mode 100644
-index 0000000..d2503bb
+index 0000000..e3de85c
 --- /dev/null
 +++ b/docs/FORK.md
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,290 @@
 +# HyperEdge — 我们的分支（YG）
 +
 +本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -3149,20 +3297,103 @@ index 0000000..d2503bb
 +  排查需要抓滑动瞬间的截图，而 `input motionevent` 注入到不了 overlay 窗口、用户也难以在滑动中
 +  截屏，定位成本过高。结论：指示条只保留文字徽标（`showActionBadge`）。
 +  若要重做，别走 Path 转换，改为在 App 侧把图标渲染成 PNG 资源随包分发。
++
++## 版本号方案（v1.4.0-fork.215 起）
++
++`versionName` = `<上游基线>-fork.<构建号>`，例如 `1.4.0-fork.215`：
++
++| 段 | 含义 | 谁维护 |
++| --- | --- | --- |
++| `1.4.0` | 当前基于的上游 release tag | 合入上游新版本时改 `upstreamBase` |
++| `fork.215` | 本 fork 的构建序号 | 每次发布 +1（`forkBuild`） |
++
++为什么这么定：fork 之前用 2.x 自增，版本号永远高于上游（v1.4.0），任何"比较版本号看上游
++有没有更新"的检查都会得到「已是最新」，从而漏掉上游发版。把上游版本放在前缀，纯数字比较即可
++发现上游前进。
++
++`versionCode` 由 `release.yml` 从 tag 派生：
++
++```
++MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
++1.4.0-fork.215 -> 10400215
++1.5.0-fork.220 -> 10500220   （上游升级后仍然更大）
++```
++
++注意：`fork.<n>` 后缀不被识别时（早期 bug）所有版本会塌成同一个 versionCode，Android 会拒绝
++升级；改动这段逻辑后务必用两个相邻 tag 验证 versionCode 递增。
++
++包名保持 `io.github.ziadzero0.hyperedge`，与上游一致。
++
++更新检查分两条：本模块更新看 `AbelDuan/HyperEdge`，上游看 `Ziadzero0/HyperEdge` 并与
++`BuildConfig.UPSTREAM_BASE` 比较；`.github/workflows/upstream-check.yml` 每周也会比对 tag。
 diff --git a/patches/0001-hyperos-sidebar-and-sdk37.patch b/patches/0001-hyperos-sidebar-and-sdk37.patch
 new file mode 100644
-index 0000000..7a56164
+index 0000000..00fa717
 --- /dev/null
 +++ b/patches/0001-hyperos-sidebar-and-sdk37.patch
-@@ -0,0 +1,3104 @@
+@@ -0,0 +1,3258 @@
++diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
++index 4b60660..636fd55 100644
++--- a/.github/workflows/release.yml
+++++ b/.github/workflows/release.yml
++@@ -47,13 +47,18 @@ jobs:
++           IFS='.' read -r MAJ MIN PAT <<< "$CORE"
++           MAJ=${MAJ:-1}; MIN=${MIN:-0}; PAT=${PAT:-0}
++ 
+++          # Fork builds are tagged <upstream>-fork.<n>; n must drive versionCode, otherwise every
+++          # release would share one code and Android would refuse the update.
++           OFFSET=99
++           PRERELEASE="false"
+++          FORK_BUILD=""
++           if [[ "$RAW_VER" == *-* ]]; then
++             PRE="${RAW_VER#*-}"
++             NUM=$(echo "$PRE" | grep -oE '[0-9]+$' || echo "1")
++             PRERELEASE="true"
++-            if [[ "$PRE" == alpha* ]]; then
+++            if [[ "$PRE" == fork.* ]]; then
+++              FORK_BUILD="$NUM"
+++            elif [[ "$PRE" == alpha* ]]; then
++               OFFSET=$((NUM))
++             elif [[ "$PRE" == beta* ]]; then
++               OFFSET=$((20 + NUM))
++@@ -63,7 +68,14 @@ jobs:
++               OFFSET=10
++             fi
++           fi
++-          VER_CODE=$((MAJ * 100000 + MIN * 1000 + PAT * 100 + OFFSET))
+++          if [ -n "$FORK_BUILD" ]; then
+++            # <up>.<fork>: 1.4.0 + build 214 -> 10400214, monotonic while the build number grows
+++            # and still ordered across upstream bumps (1.5.0 -> 10500214).
+++            VER_CODE=$((MAJ * 10000000 + MIN * 100000 + PAT * 10000 + FORK_BUILD))
+++            PRERELEASE="false"
+++          else
+++            VER_CODE=$((MAJ * 100000 + MIN * 1000 + PAT * 100 + OFFSET))
+++          fi
++ 
++           echo "version_name=$RAW_VER" >> "$GITHUB_OUTPUT"
++           echo "version_code=$VER_CODE" >> "$GITHUB_OUTPUT"
 +diff --git a/CHANGELOG.md b/CHANGELOG.md
-+index 04778c3..8d2a2e1 100644
++index 04778c3..17f6abb 100644
 +--- a/CHANGELOG.md
 ++++ b/CHANGELOG.md
-+@@ -47,3 +47,239 @@
++@@ -47,3 +47,253 @@
 + - 12 built-in actions including Back, Home, Recents, Previous App, Notifications, Control Center, Floating Window, One-Handed Mode, Split Screen, Lock Screen, and Screenshot.
 + - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 + - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
+++
+++## v1.4.0-fork.214 (fork)
+++
+++### 版本号改成「上游基线 + fork 构建号」
+++- 之前 fork 用 2.x 自增，版本号永远高于上游（v1.4.0），任何按版本号比对上游的检查都会得出
+++  「已是最新」，因此发现不了上游发版。现在 `versionName` 是 `1.4.0-fork.214`：
+++  **前缀 = 当前基于的上游版本**，`fork.N` 是本 fork 的构建序号。
+++- `build.gradle.kts` 里 `upstreamBase` 与 `forkBuild` 两个属性分别控制这两段；合入上游新版本时
+++  只需把 `upstreamBase` 改成新 tag、`forkBuild` 递增，版本号即自动反映"已合入到哪一版"。
+++- 更新检查拆分：本模块更新看 `AbelDuan/HyperEdge`，**上游更新**看 `Ziadzero0/HyperEdge`
+++  并与 `UPSTREAM_BASE` 比较，落后时给出可合入的 tag。
+++- 关于页显示「基于上游 1.4.0」。
+++- `upstream-check.yml` 增加 tag 对比：上游 release tag 与 `upstreamBase` 不一致时告警。
+++- 包名保持 `io.github.ziadzero0.hyperedge` 不变，与上游一致（LSPosed 作用域、模块识别不受影响）。
 ++
 ++## v2.1.2 (fork)
 ++
@@ -3443,17 +3674,21 @@ index 0000000..7a56164
 +    - **System UI** (`com.android.systemui`)
 +    - **System Launcher / POCO Launcher** (`com.miui.home` / `com.mi.android.globallauncher`)
 +diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-+index 64b881d..98a1a54 100644
++index 64b881d..619dfbc 100644
 +--- a/app/build.gradle.kts
 ++++ b/app/build.gradle.kts
-+@@ -20,21 +20,28 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
++@@ -20,21 +20,35 @@ val ciKeystorePass = System.getenv("RELEASE_KEYSTORE_PASSWORD")
 + val ciKeyAlias = System.getenv("RELEASE_KEY_ALIAS")
 + val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 + 
 +-val appVersionName = providers.gradleProperty("versionName").orElse("1.4.0").get()
 +-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 104099
-++val appVersionName = providers.gradleProperty("versionName").orElse("2.1.2").get()
-++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 201200
+++// The version name deliberately starts with the upstream release this fork is based on, so any
+++// "is there a newer upstream?" check can compare plain version numbers instead of commit SHAs.
+++val upstreamBase = providers.gradleProperty("upstreamBase").orElse("1.4.0").get()
+++val forkBuild = providers.gradleProperty("forkBuild").orElse("215").get()
+++val appVersionName = providers.gradleProperty("versionName").orElse("$upstreamBase-fork.$forkBuild").get()
+++val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 10400215
 + 
 + android {
 +     namespace = "com.ziadzero.hyperedge"
@@ -3478,6 +3713,9 @@ index 0000000..7a56164
 + 
 +-        buildConfigField("String", "REPO_URL", "\"https://github.com/Ziadzero0/HyperEdge\"")
 ++        buildConfigField("String", "REPO_URL", "\"https://github.com/AbelDuan/HyperEdge\"")
+++        buildConfigField("String", "UPSTREAM_REPO", "\"Ziadzero0/HyperEdge\"")
+++        buildConfigField("String", "UPSTREAM_BASE", "\"$upstreamBase\"")
+++        buildConfigField("String", "FORK_BUILD", "\"$forkBuild\"")
 +         buildConfigField("String", "DEVELOPER_NAME", "\"ziadzero\"")
 + 
 +         ndk {
@@ -3948,6 +4186,75 @@ index 0000000..7a56164
 +     SCREEN_OFF("screen_off"),
 +     SCREENSHOT("screenshot"),
 +     LAUNCH_APP("launch_app"),
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt b/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt
++index 055f222..e3727ca 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/service/GitHubUpdateChecker.kt
++@@ -29,8 +29,20 @@ object GitHubUpdateChecker {
++     private const val KEY_CACHE_BETA = "cached_release_beta"
++ 
++     private const val CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
++-    private const val URL_LATEST_STABLE = "https://api.github.com/repos/Ziadzero0/HyperEdge/releases/latest"
++-    private const val URL_RELEASES_ALL = "https://api.github.com/repos/Ziadzero0/HyperEdge/releases?per_page=10"
+++    private const val URL_LATEST_STABLE = "https://api.github.com/repos/AbelDuan/HyperEdge/releases/latest"
+++    private const val URL_RELEASES_ALL = "https://api.github.com/repos/AbelDuan/HyperEdge/releases?per_page=10"
+++
+++    /**
+++     * Upstream (the project this fork tracks) compared against [BuildConfig.UPSTREAM_BASE] - the
+++     * version this build was derived from. Version names start with that base on purpose, so a plain
+++     * comparison is enough to notice upstream moving ahead.
+++     */
+++    data class UpstreamState(
+++        val latestTag: String?,
+++        val baseTag: String = BuildConfig.UPSTREAM_BASE,
+++    ) {
+++        val hasUpdate: Boolean get() = latestTag != null
+++    }
++ 
++     sealed class UpdateState {
++         data object Idle : UpdateState()
++@@ -102,6 +114,41 @@ object GitHubUpdateChecker {
++         }.start()
++     }
++ 
+++    /** Queries the upstream repo; reports a tag only when it is newer than the build's base. */
+++    fun checkUpstream(onResult: (UpstreamState) -> Unit) {
+++        Thread {
+++            val baseTag = BuildConfig.UPSTREAM_BASE
+++            var conn: HttpURLConnection? = null
+++            val state = try {
+++                val url = "https://api.github.com/repos/" + BuildConfig.UPSTREAM_REPO + "/releases/latest"
+++                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+++                    requestMethod = "GET"
+++                    connectTimeout = 8000
+++                    readTimeout = 8000
+++                    setRequestProperty("Accept", "application/vnd.github+json")
+++                    setRequestProperty("User-Agent", "HyperEdge/" + BuildConfig.VERSION_NAME)
+++                }
+++                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+++                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+++                    val tag = org.json.JSONObject(body).optString("tag_name", "").trim()
+++                    val latest = com.ziadzero.hyperedge.core.update.SemanticVersion.parse(tag)
+++                    val base = com.ziadzero.hyperedge.core.update.SemanticVersion.parse(baseTag)
+++                    UpstreamState(
+++                        latestTag = if (latest != null && base != null && latest > base) tag else null,
+++                        baseTag = baseTag,
+++                    )
+++                } else {
+++                    UpstreamState(latestTag = null, baseTag = baseTag)
+++                }
+++            } catch (t: Throwable) {
+++                UpstreamState(latestTag = null, baseTag = baseTag)
+++            } finally {
+++                conn?.disconnect()
+++            }
+++            mainHandler.post { onResult(state) }
+++        }.start()
+++    }
+++
++     private fun performNetworkCheck(
++         context: Context,
++         includeBeta: Boolean,
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
 +index 9833991..740c566 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/ui/AppRuleEditorScreen.kt
@@ -4475,6 +4782,23 @@ index 0000000..7a56164
 +             highlightedSide = selectedSide,
 +             mode = previewMode,
 +             modifier = Modifier.fillMaxSize(),
++diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt
++index b497a29..8fcbe70 100644
++--- a/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt
+++++ b/app/src/main/java/com/ziadzero/hyperedge/ui/InfoScreen.kt
++@@ -155,6 +155,12 @@ fun InfoScreen(
++                     color = primary,
++                     fontWeight = FontWeight.SemiBold,
++                 )
+++                Spacer(Modifier.height(2.dp))
+++                Text(
+++                    text = stringResource(R.string.info_upstream_base, BuildConfig.UPSTREAM_BASE),
+++                    style = MaterialTheme.typography.labelSmall,
+++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+++                )
++                 Spacer(Modifier.height(6.dp))
++                 Text(
++                     text = stringResource(R.string.xposed_description),
 +diff --git a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt b/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
 +index 7d95eb4..55c91cc 100644
 +--- a/app/src/main/java/com/ziadzero/hyperedge/ui/PerAppRulesScreen.kt
@@ -5918,7 +6242,7 @@ index 0000000..7a56164
 +     <string name="action_screenshot">لقطة شاشة</string>
 +     <string name="action_launch_app">فتح تطبيق</string>
 +diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-+index 617fb9c..5b68a0f 100644
++index 617fb9c..c6d8d0d 100644
 +--- a/app/src/main/res/values/strings.xml
 ++++ b/app/src/main/res/values/strings.xml
 +@@ -58,7 +58,20 @@
@@ -5942,16 +6266,17 @@ index 0000000..7a56164
 +     <string name="toggle_haptic">Vibration</string>
 +     <string name="toggle_haptic_sub">Vibrate when gesture triggers</string>
 +     <string name="toggle_landscape">Disable in landscape</string>
-+@@ -94,7 +107,7 @@
++@@ -94,7 +107,8 @@
 +     <string name="info_title">About</string>
 +     <string name="info_developer">Developer</string>
 +     <string name="info_github">GitHub</string>
 +-    <string name="info_repo_name">Ziadzero0/HyperEdge</string>
+++    <string name="info_upstream_base">based on upstream %1$s</string>
 ++    <string name="info_repo_name">AbelDuan/HyperEdge</string>
 +     <string name="info_status">LSPosed</string>
 +     <string name="info_host_mode">Host mode</string>
 +     <string name="info_host_launcher">Launcher · GestureStub</string>
-+@@ -158,6 +171,7 @@
++@@ -158,6 +172,7 @@
 +     <string name="action_floating_window">Floating window</string>
 +     <string name="action_one_handed">One-handed mode</string>
 +     <string name="action_split_screen">Split screen</string>
@@ -5959,7 +6284,7 @@ index 0000000..7a56164
 +     <string name="action_screen_off">Lock screen</string>
 +     <string name="action_screenshot">Screenshot</string>
 +     <string name="action_launch_app">Open app</string>
-+@@ -176,6 +190,26 @@
++@@ -176,6 +191,26 @@
 +     <string name="pick_app_empty">No matching apps</string>
 + 
 +     <string name="per_app_card_title">Per-app rules</string>
@@ -5986,7 +6311,7 @@ index 0000000..7a56164
 +     <string name="per_app_card_desc_none">Customize or disable per app</string>
 +     <string name="per_app_card_desc_count">%1$d configured</string>
 +     <string name="per_app_title">Per-app rules</string>
-+@@ -191,6 +225,7 @@
++@@ -191,6 +226,7 @@
 + 
 +     <string name="per_app_mode_section">Rule mode</string>
 +     <string name="per_app_mode_inherit">Default</string>
@@ -6041,10 +6366,10 @@ index 0000000..7a56164
 +         assertEquals(GestureEvent.None, send(engine, ACTION_MOVE, 1080f, 1600f, landscape = true))
 +diff --git a/docs/FORK.md b/docs/FORK.md
 +new file mode 100644
-+index 0000000..d2503bb
++index 0000000..e3de85c
 +--- /dev/null
 ++++ b/docs/FORK.md
-+@@ -0,0 +1,261 @@
++@@ -0,0 +1,290 @@
 ++# HyperEdge — 我们的分支（YG）
 ++
 ++本仓库是 [Ziadzero0/HyperEdge](https://github.com/Ziadzero0/HyperEdge) 的 fork。
@@ -6258,7 +6583,13 @@ index 0000000..7a56164
 ++`forPanel(innerPanel)` 在触摸时合成：内屏（短边 ≥500dp）用全局，外屏用覆盖值。
 ++UI 的「外屏单独设置距离 / 外屏单独尺寸」两个开关负责写入与清除这些字段。
 ++
-++改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指
+++改这块时要留意：预览图（`InteractivePhonePreview`）与叠加指示（`EdgePreviewOverlay`）
+++必须传合成后的配置，并且要按"最后编辑哪一组"切换，否则会出现一边动一边不动的现象。
+++
+++## 长滑与短滑的判定（v1.7.1）
+++
+++| 量 | 基准 | 说明 |
+++| --- | --- | --- 
 \ No newline at end of file
 diff --git a/scripts/sync-upstream.sh b/scripts/sync-upstream.sh
 new file mode 100755
