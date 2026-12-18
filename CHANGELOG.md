@@ -48,6 +48,15 @@
 - Automatic priority yielding for HyperOS Sidebar (`sidebar_bounds`) and command-triggered Recents touch delay fix.
 - HyperOS 3 settings UI with live interactive preview, capsule sliders, and quick SystemUI / Launcher restart.
 
+## v1.4.0-fork.221 (fork)
+
+### 侧边栏呼出修复（HyperOS 更新后 ROM 方法改名）
+- 本机系统升级后 `ISidebarOverlay` 的混淆方法换了名字：`showNewDockSidebar` 从 `q7(IIIII)`
+  变成 `x7(IIIII)`，`isNewDockShowing` 从 `C1()Z` 变成 `E1()Z`。旧名字找不到 → 抛
+  `NoSuchMethodException`，表现为「手势能触发、准备成功（canShow=true），但侧边栏弹不出来」。
+- 修复：`DockSidebarBridge` 改为按**方法名候选列表 + 签名**匹配（`q7`/`x7`、`C1`/`E1`），
+  这样 ROM 下次再改名只需在候选表里加一个名字，不用改逻辑。
+
 ## v1.4.0-fork.214 (fork)
 
 ### 版本号改成「上游基线 + fork 构建号」

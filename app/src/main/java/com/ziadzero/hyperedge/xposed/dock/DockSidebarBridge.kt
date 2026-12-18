@@ -42,8 +42,15 @@ internal object DockSidebarBridge {
     private const val SERVICE_CLASS = "com.miui.gamebooster.service.DockWindowManagerService"
     private const val OVERLAY_BINDER_TYPE = "SidebarOverlayBinder"
     private const val PREPARE_METHOD = "K"
-    private const val EXPAND_METHOD = "q7"
-    private const val IS_SHOWN_METHOD = "C1"
+
+    /**
+     * ROM renames the obfuscated binder methods between builds: OS4.0.100.1 shipped
+     * `showNewDockSidebar` as `x7` and `isNewDockShowing` as `E1`, while earlier builds used `q7`
+     * and `C1`. Resolve by signature against both known names so a HyperOS update does not need a
+     * code change just because ProGuard shuffled the letters again.
+     */
+    private val EXPAND_METHOD_NAMES = listOf("q7", "x7")
+    private val IS_SHOWN_METHOD_NAMES = listOf("C1", "E1")
     private const val PREPARE_DELAY_MS = 260L
     private const val VERIFY_DELAY_MS = 520L
     private const val MAX_EXPAND_ATTEMPTS = 2
@@ -149,7 +156,7 @@ internal object DockSidebarBridge {
             return
         }
         val bounds = anchorBounds(service)
-        val prepared = runCatching { Reflex.callNoArgBoolean(binder, PREPARE_METHOD) }.getOrNull()
+        val prepared = runCatching { Reflex.callNoArgBoolean(binder, listOf(PREPARE_METHOD)) }.getOrNull()
         EdgeLog.i("Sidebar prepare canShow=$prepared bounds=${bounds.contentToString()}")
         mainHandler.postDelayed({ expand(binder, bounds, 1) }, PREPARE_DELAY_MS)
     }
@@ -161,12 +168,12 @@ internal object DockSidebarBridge {
      */
     private fun expand(binder: Any, bounds: IntArray, attempt: Int) {
         val radius = (ANCHOR_RADIUS_DP * densityOf(serviceRef?.get())).toInt().coerceAtLeast(1)
-        runCatching { Reflex.callExpand(binder, EXPAND_METHOD, bounds, radius) }
+        runCatching { Reflex.callExpand(binder, EXPAND_METHOD_NAMES, bounds, radius) }
             .onFailure { EdgeLog.e("DockSidebarBridge: expand failed", it) }
             .onSuccess { EdgeLog.i("Sidebar expand attempt=$attempt") }
 
         mainHandler.postDelayed({
-            val shown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD) }.getOrNull()
+            val shown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD_NAMES) }.getOrNull()
             if (shown == false && attempt < MAX_EXPAND_ATTEMPTS) {
                 EdgeLog.i("Sidebar not visible yet, expanding again")
                 expand(binder, bounds, attempt + 1)
@@ -222,28 +229,28 @@ internal object DockSidebarBridge {
     /** Thin reflection helpers for the obfuscated AIDL shim above. */
     private object Reflex {
 
-        fun callNoArgBoolean(target: Any, name: String): Boolean {
+        fun callNoArgBoolean(target: Any, names: List<String>): Boolean {
             for (method in methods(target)) {
-                if (method.name == name && method.parameterCount == 0 &&
+                if (method.name in names && method.parameterCount == 0 &&
                     method.returnType == java.lang.Boolean.TYPE
                 ) {
                     method.isAccessible = true
                     return method.invoke(target) as? Boolean ?: false
                 }
             }
-            throw NoSuchMethodException("${target.javaClass.name}.$name()")
+            throw NoSuchMethodException("${target.javaClass.name}.$names()")
         }
 
-        fun callExpand(target: Any, name: String, bounds: IntArray, radius: Int) {
+        fun callExpand(target: Any, names: List<String>, bounds: IntArray, radius: Int) {
             for (method in methods(target)) {
                 val types = method.parameterTypes
-                if (method.name == name && types.size == 5 && types.all { it == java.lang.Integer.TYPE }) {
+                if (method.name in names && types.size == 5 && types.all { it == java.lang.Integer.TYPE }) {
                     method.isAccessible = true
                     method.invoke(target, bounds[0], bounds[1], bounds[2], bounds[3], radius)
                     return
                 }
             }
-            throw NoSuchMethodException("${target.javaClass.name}.$name(int x5)")
+            throw NoSuchMethodException("${target.javaClass.name}.$names(int x5)")
         }
 
         private fun methods(target: Any): List<java.lang.reflect.Method> {

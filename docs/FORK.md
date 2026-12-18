@@ -308,3 +308,21 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 `DisplayManager.displays.size >= 2` → 折叠屏，显示两套（默认/内屏 + 外屏覆盖）；
 否则只有一套数值，外屏开关与「外屏 ·」滑块全部隐藏，提示文案改为「单屏设备：直接生效」。
 `EdgeConfig.forPanel(innerPanel)` 不变：无外屏时 `outer*` 为 null，天然只走默认值。
+
+## 侧边栏 ROM 方法名会随 HyperOS 更新变化（v1.4.0-fork.221）
+
+`DockWindowManagerService$SidebarOverlayBinder` 的方法名是混淆过的，不同系统版本会换名字：
+
+| 语义 | 旧名 | 新名（OS4.0.100.1.XPNCNXM，2026-12-01 补丁） |
+| --- | --- | --- |
+| canShowNewDock | `K()Z` | `K()Z`（未变） |
+| showNewDockSidebar | `q7(IIIII)` | `x7(IIIII)` |
+| isNewDockShowing | `C1()Z` | `E1()Z` |
+| hideNewDock | `L0()V` | `L0()V`（未变） |
+
+症状：手势能触发、`Sidebar prepare canShow=true`，但随后
+`DockSidebarBridge: expand failed / NoSuchMethodException ...q7(int x5)`——侧边栏不出现。
+
+规则：`DockSidebarBridge` 的方法解析按「候选名列表 + 参数签名」匹配，不要再写死单个名字。
+新增系统版本时只需把新名加进 `EXPAND_METHOD_NAMES` / `IS_SHOWN_METHOD_NAMES`。
+排查入口：`logcat | grep -E "Sidebar prepare|Sidebar expand|expand failed"`。
