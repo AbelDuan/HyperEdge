@@ -36,7 +36,14 @@ internal class EdgeGestureSessionController(
         fun postDelayedOnStreamThread(delayMs: Long, task: Runnable) {}
         fun removeStreamCallbacks(task: Runnable) {}
         fun onRedirect(downEvent: MotionEvent)
-        fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?)
+        fun onCommit(
+            action: EdgeAction,
+            appPackage: String?,
+            anchorView: View?,
+            /** Touch-down point of the gesture (the edge it originated from). */
+            anchorX: Float,
+            anchorY: Float,
+        )
         fun onHapticReady(anchorView: View?)
         fun onHapticHandUp()
         fun onStreamEnded() {}
@@ -348,7 +355,9 @@ internal class EdgeGestureSessionController(
             if (config.hapticEnabled && !alreadyFiredHaptic) {
                 callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
             }
-            callbacks.onCommit(result.action, result.appPackage, anchor)
+            callbacks.onCommit(
+                result.action, result.appPackage, anchor, result.anchorX, result.anchorY,
+            )
         }
         toRedirect?.recycle()
         return true

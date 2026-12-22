@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.4.0-fork.223
+
+### 侧边栏方向修复
+- **从哪边滑出，就从哪边呼出**：`Sidebar` 动作传给 `DockSidebarBridge` 的锚点，之前取的是
+  最后一帧触摸位置（`lastTouchRawX/Y`）。长滑需要拖到约 49.9% 参考宽度，抬手点经常越过
+  屏幕中线；桥接按 `anchorX < 屏宽 / 2` 选边时就会选成对侧。
+- 现在 `GestureEngine` 把 **ACTION_DOWN 的落指点**作为 `anchorX / anchorY` 随
+  `GestureEvent.Commit` 带出，会话控制器传给 `HyperActionExecutor`，侧边栏锚条按起手边
+  与起手高度定位。左右边缘、内外屏都在按下瞬间定边，不受拖到哪里松手影响。
+- `Touchpad` 动作共用同一锚点，行为一并改为起手边/起手位置。
+- Launcher 宿主（HyperOS 1–3）经广播转发动作时补带 `anchor_x` / `anchor_y` extra，
+  SystemUI 动作接收端读取后传给 `HyperActionExecutor`。
+
+## v1.4.0-fork.222
+
+### New Features
+- **Virtual Touchpad action (`TOUCHPAD`):** sends a `com.mitp.pad.action.CONTROL` broadcast to
+  MiniTouchpad with the current edge touch anchor X/Y. Same side toggles the pad off, the
+  opposite side moves it there; first invocation while off opens it at the touch position.
+- Coordinates come from the existing `lastTouchRawX/lastTouchRawY`; no extra permission or
+  polling is added.
+
 ## v1.4.0
 
 ### New Features

@@ -74,10 +74,14 @@ internal object SystemUiHook {
                             val action = EdgeAction.fromId(intent?.getStringExtra(EdgePrefs.EXTRA_ACTION_ID))
                             if (action == EdgeAction.NONE) return
                             val appPkg = intent?.getStringExtra(EdgePrefs.EXTRA_APP_PACKAGE)
+                            val anchorX = intent?.getFloatExtra(EdgePrefs.EXTRA_ANCHOR_X, -1f) ?: -1f
+                            val anchorY = intent?.getFloatExtra(EdgePrefs.EXTRA_ANCHOR_Y, -1f) ?: -1f
                             if (Looper.myLooper() == Looper.getMainLooper()) {
-                                HyperActionExecutor.execute(appContext, action, appPkg)
+                                HyperActionExecutor.execute(appContext, action, appPkg, anchorX, anchorY)
                             } else {
-                                mainHandler.post { HyperActionExecutor.execute(appContext, action, appPkg) }
+                                mainHandler.post {
+                                    HyperActionExecutor.execute(appContext, action, appPkg, anchorX, anchorY)
+                                }
                             }
                         }
                     }

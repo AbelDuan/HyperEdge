@@ -489,6 +489,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         EdgeAction.ONE_HANDED -> "One-Handed"
         EdgeAction.SPLIT_SCREEN -> "Split Screen"
         EdgeAction.SIDEBAR -> "Sidebar"
+        EdgeAction.TOUCHPAD -> "Touchpad"
         EdgeAction.SCREEN_OFF -> "Screen Off"
         EdgeAction.SCREENSHOT -> "Screenshot"
         EdgeAction.LAUNCH_APP -> resolveAppLabel(pkg)

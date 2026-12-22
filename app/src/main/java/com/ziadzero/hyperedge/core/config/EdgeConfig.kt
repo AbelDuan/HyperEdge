@@ -14,6 +14,8 @@ object EdgePrefs {
     const val ACTION_EXECUTE_ACTION = "io.github.ziadzero0.hyperedge.ACTION_EXECUTE_ACTION"
     const val EXTRA_ACTION_ID = "action_id"
     const val EXTRA_APP_PACKAGE = "app_package"
+    const val EXTRA_ANCHOR_X = "anchor_x"
+    const val EXTRA_ANCHOR_Y = "anchor_y"
 }
 
 data class HandleConfig(

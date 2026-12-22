@@ -86,8 +86,6 @@ internal object SystemUiGestureStubHost {
     @Volatile private var currentForegroundPackage: String? = null
     @Volatile private var cachedGlobalConfig: EdgeConfig? = null
     @Volatile private var cachedFgKey: String? = "__unset__"
-    @Volatile private var lastTouchRawY: Float = 0f
-    @Volatile private var lastTouchRawX: Float = 0f
     @Volatile private var displayListener: DisplayManager.DisplayListener? = null
     @Volatile private var activeDisplaySignature: String = ""
     private val gameFlagCache = HashMap<String, Boolean>()
@@ -124,9 +122,15 @@ internal object SystemUiGestureStubHost {
 
             override fun onRedirect(downEvent: MotionEvent) = requestRedirect(downEvent)
 
-            override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
+            override fun onCommit(
+                action: EdgeAction,
+                appPackage: String?,
+                anchorView: View?,
+                anchorX: Float,
+                anchorY: Float,
+            ) {
                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
-                HyperActionExecutor.execute(ctx, action, appPackage, lastTouchRawX, lastTouchRawY)
+                HyperActionExecutor.execute(ctx, action, appPackage, anchorX, anchorY)
             }
 
             override fun onHapticReady(anchorView: View?) {
@@ -793,8 +797,6 @@ internal object SystemUiGestureStubHost {
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val action = event.actionMasked
-            if (event.rawY > 0f) lastTouchRawY = event.rawY
-            if (event.rawX > 0f) lastTouchRawX = event.rawX
             val (screenW, screenH) = currentScreenSize(this)
             val res = resources
             val density = res.displayMetrics.density

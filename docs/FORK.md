@@ -8,6 +8,7 @@
 | 能力 | 说明 | 主要文件 |
 | --- | --- | --- |
 | **HyperOS 原生侧边栏动作** | 动作列表新增 `Sidebar`（`EdgeAction.SIDEBAR`），滑动即可呼出系统自带「侧边应用栏」 | `core/model/EdgeTypes.kt`、`ui/components/ActionMetadata.kt`、`xposed/actions/DockSidebarActions.kt`、`xposed/dock/DockSidebarBridge.kt` |
+| **虚拟触控板动作** | 动作列表新增 `Touchpad`（`EdgeAction.TOUCHPAD`），把边缘手势触点和所在边发给 MiniTouchpad：同侧切换开关，异侧移动触控板 | `core/model/EdgeTypes.kt`、`ui/components/ActionMetadata.kt`、`xposed/actions/TouchpadActions.kt`、`xposed/systemui/HyperActionExecutor.kt` |
 | 安全中心宿主支持 | 模块 scope 增加 `com.miui.securitycenter`，用于在侧边栏真正的宿主进程里调用原生入口 | `META-INF/xposed/scope.list`、`xposed/HyperEdgeModule.kt` |
 | 上游同步工具 | `scripts/sync-upstream.sh` + 补丁归档，上游发版后一条命令合回来 | `scripts/`、`patches/` |
 
@@ -73,7 +74,9 @@ SystemUI 手势 → DockSidebarActions 写 Settings.Global.hyperedge_sidebar_req
 ```
 
 换算成 dp 就是上表的几何；左右由 `x < 屏宽/2` 决定（`y2.o(x, ctx)`）。
-我们把手势触点的 X 传进桥接，用它选边，因此从哪边滑就从哪边弹。
+我们把手势**按下时的触点**（`ACTION_DOWN` 的 rawX/rawY）传进桥接，用它选边，因此从哪边
+滑就从哪边弹。不要用抬手时的触摸坐标：长滑距离接近半屏，抬手点经常越过中线，会被
+`anchorX < 屏宽 / 2` 判到对侧（fork.223 修复）。
 
 **不要用 `DockWindowManager.showSidebar()`（`ub.l0.L2`）**：它开头就判断
 `toolbox_invocation_method == SIDEBAR || dockType == 1`，侧滑手势模式（默认）下直接 return。
@@ -152,7 +155,7 @@ git apply patches/0001-hyperos-sidebar-and-sdk37.patch
 | 项 | 值 |
 | --- | --- |
 | 版本号 | `app/build.gradle.kts` 的 `versionName` / `versionCode` |
-| tag | `v<versionName>`（当前 `v1.5.0`），push 后触发 `release.yml` |
+| tag | `v<versionName>`（当前 `v1.4.0-fork.223`），push 后触发 `release.yml` |
 | 签名 keystore | 本机 `/root/.dsh/keystore/hyperedge-release.jks`（alias `hyperedge`，口令在 ACCOUNT.md） |
 | GitHub secrets | `RELEASE_KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`（已配置） |
 
@@ -160,7 +163,7 @@ git apply patches/0001-hyperos-sidebar-and-sdk37.patch
 
 ```bash
 # 改版本号 → 提交 → 打 tag → 推
-git tag v1.5.0
+git tag v1.4.0-fork.223
 git push origin main --tags
 ```
 

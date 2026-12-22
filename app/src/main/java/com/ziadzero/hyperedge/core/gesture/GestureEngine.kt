@@ -93,6 +93,9 @@ class GestureEngine {
             val action: EdgeAction,
             val appPackage: String? = null,
             val swipeLength: SwipeLength = SwipeLength.SHORT,
+            /** Touch-down point; actions that anchor a panel to the originating edge use it. */
+            val anchorX: Float = 0f,
+            val anchorY: Float = 0f,
         ) : GestureEvent
 
         data object Cancel : GestureEvent
@@ -353,6 +356,8 @@ class GestureEngine {
         val shouldCommit = wasActive && (armed || fastFlick)
         val side = activeSide
         val dir = currentDirection
+        val anchorX = downX
+        val anchorY = downY
         val handle = config.handleFor(side)
         val resolvedLength = if (armed && config.longSwipeEnabled && handle.hasLongActionFor(dir)) {
             swipeLength
@@ -363,7 +368,9 @@ class GestureEngine {
         val appPackage = handle.appPackageFor(dir, resolvedLength)
         reset()
         return when {
-            shouldCommit -> GestureEvent.Commit(side, dir, action, appPackage, resolvedLength)
+            shouldCommit -> GestureEvent.Commit(
+                side, dir, action, appPackage, resolvedLength, anchorX, anchorY,
+            )
             wasActive -> GestureEvent.Cancel
             else -> GestureEvent.None
         }

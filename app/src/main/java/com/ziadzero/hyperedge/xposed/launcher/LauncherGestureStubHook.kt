@@ -74,9 +74,15 @@ internal object LauncherGestureStubHook {
 
             override fun onRedirect(downEvent: MotionEvent) = requestRedirect(downEvent)
 
-            override fun onCommit(action: EdgeAction, appPackage: String?, anchorView: View?) {
+            override fun onCommit(
+                action: EdgeAction,
+                appPackage: String?,
+                anchorView: View?,
+                anchorX: Float,
+                anchorY: Float,
+            ) {
                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
-                executeAction(ctx, anchorView, action, appPackage)
+                executeAction(ctx, anchorView, action, appPackage, anchorX, anchorY)
             }
 
             override fun onHapticReady(anchorView: View?) {
@@ -412,7 +418,14 @@ internal object LauncherGestureStubHook {
         runCatching { Reflect.callMethod(stubView, "tryRequestTransparentRegionForParent") }
     }
 
-    private fun executeAction(appCtx: Context, stubView: View?, action: EdgeAction, appPackage: String?) {
+    private fun executeAction(
+        appCtx: Context,
+        stubView: View?,
+        action: EdgeAction,
+        appPackage: String?,
+        anchorX: Float,
+        anchorY: Float,
+    ) {
         if (action == EdgeAction.NONE) return
         if (action == EdgeAction.BACK && stubView != null) {
             val handledNatively = runCatching {
@@ -427,6 +440,10 @@ internal object LauncherGestureStubHook {
             if (!appPackage.isNullOrBlank()) {
                 putExtra(EdgePrefs.EXTRA_APP_PACKAGE, appPackage)
             }
+            // Keep the touch-down point so edge-anchored actions (sidebar/touchpad) use the
+            // originating side, not wherever the finger happened to lift.
+            putExtra(EdgePrefs.EXTRA_ANCHOR_X, anchorX)
+            putExtra(EdgePrefs.EXTRA_ANCHOR_Y, anchorY)
         }
         appCtx.sendBroadcast(intent)
     }

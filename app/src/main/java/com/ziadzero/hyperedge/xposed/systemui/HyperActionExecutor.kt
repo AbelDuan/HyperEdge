@@ -12,6 +12,7 @@ import com.ziadzero.hyperedge.xposed.actions.DockSidebarActions
 import com.ziadzero.hyperedge.xposed.actions.MediaAndToolActions
 import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
 import com.ziadzero.hyperedge.xposed.actions.PanelController
+import com.ziadzero.hyperedge.xposed.actions.TouchpadActions
 
 /**
  * Facade executing committed [EdgeAction]s inside `com.android.systemui`, coordinating panel
@@ -81,6 +82,9 @@ internal object HyperActionExecutor {
                 }
                 EdgeAction.SIDEBAR -> PanelController.runAfterCollapse(mainHandler) {
                     DockSidebarActions.requestSidebar(context, anchorX, anchorY)
+                }
+                EdgeAction.TOUCHPAD -> PanelController.runAfterCollapse(mainHandler) {
+                    TouchpadActions.toggle(context, anchorX, anchorY)
                 }
                 EdgeAction.SCREEN_OFF -> MediaAndToolActions.performScreenOff(context)
                 EdgeAction.SCREENSHOT -> MediaAndToolActions.performScreenshot(context, mainHandler)

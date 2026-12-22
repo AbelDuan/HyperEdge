@@ -176,6 +176,7 @@
     <string name="action_one_handed">单手模式</string>
     <string name="action_split_screen">分屏</string>
     <string name="action_sidebar">侧边栏</string>
+    <string name="action_touchpad">虚拟触控板</string>
     <string name="action_screen_off">锁屏</string>
     <string name="action_screenshot">截屏</string>
     <string name="action_launch_app">打开应用</string>
