@@ -82,7 +82,7 @@ class GestureEngineTest {
 
         val commitEv = send(engine, ACTION_UP, 1080f, startY)
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, anchorX = 1270f, anchorY = 1600f),
             commitEv
         )
     }
@@ -98,7 +98,7 @@ class GestureEngineTest {
         assertEquals(GestureDirection.DIAGONAL_UP, uUp.direction)
         assertTrue(uUp.armed)
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.DIAGONAL_UP, EdgeAction.RECENTS),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.DIAGONAL_UP, EdgeAction.RECENTS, anchorX = 1272f, anchorY = 1600f),
             send(engineUp, ACTION_UP, 1110f, startY - 180f)
         )
 
@@ -109,7 +109,7 @@ class GestureEngineTest {
         assertEquals(GestureDirection.DIAGONAL_DOWN, uDown.direction)
         assertTrue(uDown.armed)
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.DIAGONAL_DOWN, EdgeAction.CONTROL_CENTER),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.DIAGONAL_DOWN, EdgeAction.CONTROL_CENTER, anchorX = 1272f, anchorY = 1600f),
             send(engineDown, ACTION_UP, 1110f, startY + 180f)
         )
     }
@@ -130,7 +130,7 @@ class GestureEngineTest {
         assertTrue(updateEv.armed)
 
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.DIAGONAL_UP, EdgeAction.RECENTS),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.DIAGONAL_UP, EdgeAction.RECENTS, anchorX = 1272f, anchorY = 1600f),
             send(engine, ACTION_UP, 1147f, startY - 230f)
         )
     }
@@ -157,7 +157,7 @@ class GestureEngineTest {
         assertTrue(armed.armed)
 
         assertEquals(
-            GestureEvent.Commit(EdgeSide.LEFT, GestureDirection.DIAGONAL_UP, EdgeAction.PREVIOUS_APP),
+            GestureEvent.Commit(EdgeSide.LEFT, GestureDirection.DIAGONAL_UP, EdgeAction.PREVIOUS_APP, anchorX = 12f, anchorY = 1600f),
             send(engine, ACTION_UP, 180f, startY - 180f)
         )
     }
@@ -229,7 +229,7 @@ class GestureEngineTest {
         assertFalse(move.armed)
 
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, anchorX = 1270f, anchorY = 1600f),
             send(engine, ACTION_UP, 1165f, startY, downTimeMs = 1000L, eventTimeMs = 1035L)
         )
     }
@@ -303,7 +303,7 @@ class GestureEngineTest {
         assertEquals(EdgeAction.SPLIT_SCREEN, longArm.action)
 
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.SPLIT_SCREEN, null, SwipeLength.LONG),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.SPLIT_SCREEN, null, SwipeLength.LONG, anchorX = 1270f, anchorY = 1600f),
             send(engine, ACTION_UP, 430f, startY, cfg = longCfg),
         )
     }
@@ -334,7 +334,7 @@ class GestureEngineTest {
         assertEquals(EdgeAction.BACK, revertedShort.action)
 
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, null, SwipeLength.SHORT),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, null, SwipeLength.SHORT, anchorX = 1270f, anchorY = 1600f),
             send(engine, ACTION_UP, 1020f, startY, cfg = longCfg),
         )
     }
@@ -392,7 +392,7 @@ class GestureEngineTest {
         // 110px inward (< 166.4px) in 35ms -> fast flick
         send(engine, ACTION_MOVE, 1160f, startY, cfg = longCfg, downTimeMs = 1000L, eventTimeMs = 1030L)
         assertEquals(
-            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, null, SwipeLength.SHORT),
+            GestureEvent.Commit(EdgeSide.RIGHT, GestureDirection.STRAIGHT, EdgeAction.BACK, null, SwipeLength.SHORT, anchorX = 1270f, anchorY = 1600f),
             send(engine, ACTION_UP, 1160f, startY, cfg = longCfg, downTimeMs = 1000L, eventTimeMs = 1035L),
         )
     }
