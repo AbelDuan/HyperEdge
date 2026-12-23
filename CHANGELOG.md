@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.4.0-fork.233
+
+### 修复多窗口/会议任务切回时只显示底栏
+- 小米办公（Miwork Pro）会议中会同时存在聊天主页任务和独立会议任务；会议任务包含
+  `MeetingRootActivityAffinity` 与 `ByteRTCMeetingActivityAffinity` 两层 Activity。
+- 旧流程在 `moveTaskToFront` 后用一次 `getRunningTasks(1)` 校验，校验失败便拿 `baseIntent`
+  重启根 Activity，结果会议被切到透明的根页，只露出底栏、其余仍是桌面。
+- 存活任务现已改用系统 Recents 相同的 `IActivityTaskManager.startActivityFromRecents(taskId, options)`，
+  直接恢复目标任务当前栈顶 Activity 和保存状态；`moveTaskToFront` 只作为接口不可用时的退路。
+- `baseIntent` 只用于确实没有存活 Activity 的最近任务。
+- 存活判断改为 `taskId in running || task.numActivities > 0`，有活动记录的任务不再误判为死任务。
+
 ## v1.4.0-fork.232
 
 ### 「手势提示」改为显示/隐藏开关

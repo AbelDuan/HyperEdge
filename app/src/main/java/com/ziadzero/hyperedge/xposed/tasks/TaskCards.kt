@@ -126,7 +126,7 @@ internal object TaskCardsLoader {
             // A Recents entry can outlive its activities (for example an app killed for memory).
             // moveTaskToFront() on such an entry has nothing to show, so remember the base
             // intent to relaunch the app when that card is chosen.
-            val alive = taskId in aliveTaskIds || (task.isRunning && task.numActivities > 0)
+            val alive = taskId in aliveTaskIds || task.numActivities > 0
             out.add(
                 TaskCardItem(
                     taskId = taskId,

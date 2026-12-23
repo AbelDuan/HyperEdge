@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | **HyperOS 原生侧边栏动作** | 动作列表新增 `Sidebar`（`EdgeAction.SIDEBAR`），滑动即可呼出系统自带「侧边应用栏」 | `core/model/EdgeTypes.kt`、`ui/components/ActionMetadata.kt`、`xposed/actions/DockSidebarActions.kt`、`xposed/dock/DockSidebarBridge.kt` |
 | **虚拟触控板动作** | 动作列表新增 `Touchpad`（`EdgeAction.TOUCHPAD`），把边缘手势触点和所在边发给 MiniTouchpad：同侧切换开关，异侧移动触控板 | `core/model/EdgeTypes.kt`、`ui/components/ActionMetadata.kt`、`xposed/actions/TouchpadActions.kt`、`xposed/systemui/HyperActionExecutor.kt` |
-| **最近任务卡片手势** | 仅长滑：立即松手切上一个应用；长滑后停住弹出最近任务卡片网格，只取由近到远的前 12 项。**竖屏是横屏整页旋转 90°**：横屏 4列×3行、竖屏 3列×4行；卡片像素尺寸、间距、标题厚度、图标与字号完全相同（横屏卡片约 564×483px，竖屏旋转后约 483×564px），缩略图内容按当前屏幕方向竖立显示；标题条始终在卡片长边（横屏顶部、竖屏左侧，图标在上、标题沿边竖排）；不绘制覆盖层全局标题与底部提示，只保留卡片（卡片 100% 不透明，带轻微边缘阴影）。「手势提示」为开关（`hideGestureIndicator`）：关闭时按默认显示 HyperOS 波形背景 + 箭头动画 + 可选动作名；打开时整个指示器与动画均隐藏，不绘制指示器。右侧起手最新任务在右下角，左侧起手镜像到左下角。选中框支持左右/上下二维滑动、灵敏度设置，长滑停驻触发卡片延迟可调（80–600 ms，默认 180 ms）；无活动任务记录可通过 `baseIntent` 重新拉起 | `core/model/EdgeTypes.kt`、`core/gesture/TaskCardSelection.kt`、`xposed/overlay/TaskCardOverlayView.kt`、`xposed/tasks/TaskCards.kt`、`xposed/host/EdgeGestureSessionController.kt` |
+| **最近任务卡片手势** | 仅长滑：立即松手切上一个应用；长滑后停住弹出最近任务卡片网格，只取由近到远的前 12 项。**竖屏是横屏整页旋转 90°**：横屏 4列×3行、竖屏 3列×4行；卡片像素尺寸、间距、标题厚度、图标与字号完全相同（横屏卡片约 564×483px，竖屏旋转后约 483×564px），缩略图内容按当前屏幕方向竖立显示；标题条始终在卡片长边（横屏顶部、竖屏左侧，图标在上、标题沿边竖排）；不绘制覆盖层全局标题与底部提示，只保留卡片（卡片 100% 不透明，带轻微边缘阴影）。「手势提示」为开关（`hideGestureIndicator`）：关闭时按默认显示 HyperOS 波形背景 + 箭头动画 + 可选动作名；打开时整个指示器与动画均隐藏，不绘制指示器。切换存活任务改用系统 Recents 同款 `IActivityTaskManager.startActivityFromRecents(taskId, options)`，直接恢复目标任务当前栈顶 Activity 与状态，不再用 `moveTaskToFront` 失败后拿 `baseIntent` 重启根 Activity（修复小米办公会议窗口只显示透明根页/底栏）；只有没有存活 Activity 的任务才用 `baseIntent` 拉起。右侧起手最新任务在右下角，左侧起手镜像到左下角。选中框支持左右/上下二维滑动、灵敏度设置，长滑停驻触发卡片延迟可调（80–600 ms，默认 180 ms）；无活动任务记录可通过 `baseIntent` 重新拉起 | `core/model/EdgeTypes.kt`、`core/gesture/TaskCardSelection.kt`、`xposed/overlay/TaskCardOverlayView.kt`、`xposed/tasks/TaskCards.kt`、`xposed/host/EdgeGestureSessionController.kt` |
 | 安全中心宿主支持 | 模块 scope 增加 `com.miui.securitycenter`，用于在侧边栏真正的宿主进程里调用原生入口 | `META-INF/xposed/scope.list`、`xposed/HyperEdgeModule.kt` |
 | 上游同步工具 | `scripts/sync-upstream.sh` + 补丁归档，上游发版后一条命令合回来 | `scripts/`、`patches/` |
 
@@ -156,7 +156,7 @@ git apply patches/0001-hyperos-sidebar-and-sdk37.patch
 | 项 | 值 |
 | --- | --- |
 | 版本号 | `app/build.gradle.kts` 的 `versionName` / `versionCode` |
-| tag | `v<versionName>`（当前 `v1.4.0-fork.232`），push 后触发 `release.yml` |
+| tag | `v<versionName>`（当前 `v1.4.0-fork.233`），push 后触发 `release.yml` |
 | 签名 keystore | 本机 `/root/.dsh/keystore/hyperedge-release.jks`（alias `hyperedge`，口令在 ACCOUNT.md） |
 | GitHub secrets | `RELEASE_KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD`（已配置） |
 
@@ -164,7 +164,7 @@ git apply patches/0001-hyperos-sidebar-and-sdk37.patch
 
 ```bash
 # 改版本号 → 提交 → 打 tag → 推
-git tag v1.4.0-fork.232
+git tag v1.4.0-fork.233
 git push origin main --tags
 ```
 

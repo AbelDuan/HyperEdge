@@ -1,6 +1,7 @@
 package com.ziadzero.hyperedge.xposed.host
 
 import android.app.ActivityManager
+import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -576,24 +577,45 @@ internal class EdgeGestureSessionController(
     }
 
     /**
-     * A persisted Recents entry can outlive its activities. moveTaskToFront() alone then has no
-     * activity to show (the selected app never appears). Use the live task when there is one,
-     * verify it actually reached the front, and otherwise relaunch its base intent.
+     * Switch to an existing task the same way the system Recents does, via
+     * IActivityTaskManager.startActivityFromRecents(taskId, options). This resumes the task's
+     * current top activity with its saved state; unlike moveTaskToFront() + a baseIntent launch
+     * it does not drop a multi-activity meeting task back to its transparent root activity.
+     * Only a task with no live activities is launched from its baseIntent.
      */
     private fun activateSelectedTask(context: Context, selected: TaskCardItem) {
-        if (selected.alive && switchToTask(context, selected.taskId) &&
-            isTaskAtFront(context, selected.taskId)
-        ) {
+        if (selected.alive) {
+            if (startTaskFromRecents(selected.taskId)) return
+            if (switchToTask(context, selected.taskId)) return
+            EdgeLog.warn("TaskCards: 切换存活任务 ${selected.taskId} 失败")
+            NavigationWindowActions.performPreviousApp(context, null)
             return
         }
         if (launchTask(context, selected)) {
-            if (!selected.alive) {
-                EdgeLog.i("TaskCards: task=${selected.taskId} 没有存活的活动，已按 baseIntent 启动")
-            }
+            EdgeLog.i("TaskCards: task=${selected.taskId} 没有存活的活动，已按 baseIntent 启动")
             return
         }
         EdgeLog.warn("TaskCards: 切换任务失败，回退上一个应用")
         NavigationWindowActions.performPreviousApp(context, null)
+    }
+
+    private fun startTaskFromRecents(taskId: Int): Boolean = runCatching {
+        val atmClass = Class.forName("android.app.ActivityTaskManager")
+        val service = atmClass.getMethod("getService").invoke(null) ?: return@runCatching false
+        val iface = Class.forName("android.app.IActivityTaskManager")
+        val method = iface.getMethod(
+            "startActivityFromRecents",
+            Int::class.javaPrimitiveType,
+            android.os.Bundle::class.java,
+        )
+        val options = ActivityOptions.makeBasic().toBundle()
+        val result = method.invoke(service, taskId, options) as? Int ?: return@runCatching false
+        if (result >= 0) return@runCatching true
+        EdgeLog.warn("TaskCards: startActivityFromRecents($taskId) 返回 $result")
+        false
+    }.getOrElse { error ->
+        EdgeLog.warn("TaskCards: startActivityFromRecents($taskId) 异常 (${error.javaClass.simpleName})")
+        false
     }
 
     private fun switchToTask(context: Context, taskId: Int): Boolean = runCatching {
@@ -605,13 +627,6 @@ internal class EdgeGestureSessionController(
         EdgeLog.warn("TaskCards: moveTaskToFront 异常 (${error.javaClass.simpleName})")
         false
     }
-
-    @Suppress("DEPRECATION")
-    private fun isTaskAtFront(context: Context, taskId: Int): Boolean = runCatching {
-        val top = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
-            ?.getRunningTasks(1)?.firstOrNull() ?: return@runCatching false
-        top.taskId == taskId
-    }.getOrDefault(false)
 
     private fun launchTask(context: Context, selected: TaskCardItem): Boolean {
         val intent = selected.launchIntent?.let { Intent(it) }
