@@ -72,6 +72,17 @@ internal object LauncherGestureStubHook {
         callbacks = object : EdgeGestureSessionController.Callbacks {
             override fun runOnOverlayThread(block: () -> Unit) = runOnStubThread(block)
 
+            override fun runOnStreamThread(block: () -> Unit) = runOnStubThread(block)
+
+            override fun postDelayedOnStreamThread(delayMs: Long, task: Runnable) {
+                val handler = stubHandler
+                if (handler != null) handler.postDelayed(task, delayMs) else runOnStubThread { task.run() }
+            }
+
+            override fun removeStreamCallbacks(task: Runnable) {
+                stubHandler?.removeCallbacks(task)
+            }
+
             override fun onRedirect(downEvent: MotionEvent) = requestRedirect(downEvent)
 
             override fun onCommit(

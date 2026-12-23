@@ -250,6 +250,11 @@ data class EdgeConfig(
      * card grid opens. A long swipe released immediately still switches to the previous app.
      */
     val taskCardTriggerDelayMs: Int = 180,
+    /**
+     * While the recent-task grid is open, exit it automatically when the selected card has not
+     * changed for this long. Valid range 1000..3000 ms; default 2000 ms.
+     */
+    val taskCardIdleTimeoutMs: Int = 2000,
     /** When true the entire edge-gesture indicator animation is suppressed. */
     val hideGestureIndicator: Boolean = false,
 ) {
@@ -358,6 +363,7 @@ data class EdgeConfig(
             outerRightHandle = outerRightHandle?.sanitized(),
             taskSwitchSensitivityPercent = taskSwitchSensitivityPercent.coerceIn(40f, 300f),
             taskCardTriggerDelayMs = taskCardTriggerDelayMs.coerceIn(80, 600),
+            taskCardIdleTimeoutMs = taskCardIdleTimeoutMs.coerceIn(1000, 3000),
             appRules = cleanRules,
             templates = templates.mapNotNull { it.sanitized().takeIf { t -> t.id.isNotEmpty() } },
             customGamePackages = customGamePackages.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet(),
@@ -389,6 +395,7 @@ data class EdgeConfig(
         gameRule?.let { put("gameRule", it.toJsonObject()) }
         put("taskSwitchSensitivityPercent", taskSwitchSensitivityPercent.toDouble())
         put("taskCardTriggerDelayMs", taskCardTriggerDelayMs)
+        put("taskCardIdleTimeoutMs", taskCardIdleTimeoutMs)
         put("hideGestureIndicator", hideGestureIndicator)
         if (customGamePackages.isNotEmpty()) {
             val arr = JSONArray()
@@ -504,6 +511,7 @@ data class EdgeConfig(
                         100.0,
                     ).toFloat(),
                     taskCardTriggerDelayMs = obj.optInt("taskCardTriggerDelayMs", 180),
+                    taskCardIdleTimeoutMs = obj.optInt("taskCardIdleTimeoutMs", 2000),
                     hideGestureIndicator = obj.optBoolean(
                         "hideGestureIndicator",
                         obj.optString("gestureIndicatorMode", "full") == "hidden",

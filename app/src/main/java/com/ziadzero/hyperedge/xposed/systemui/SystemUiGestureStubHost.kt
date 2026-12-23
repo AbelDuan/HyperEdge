@@ -113,6 +113,14 @@ internal object SystemUiGestureStubHost {
                 }
             }
 
+            override fun runOnStreamThread(block: () -> Unit) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    block()
+                } else {
+                    mainHandler.post { EdgeLog.safeRun("SystemUiStubHost.stream", block) }
+                }
+            }
+
             override fun postDelayedOnStreamThread(delayMs: Long, task: Runnable) {
                 mainHandler.postDelayed(task, delayMs)
             }

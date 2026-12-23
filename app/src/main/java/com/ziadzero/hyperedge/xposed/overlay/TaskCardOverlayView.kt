@@ -80,6 +80,7 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
     private var fromLeftOrigin = false
     private var movedWhileEmptyX = 0f
     private var movedWhileEmptyY = 0f
+    private var selectionChangedListener: (() -> Unit)? = null
 
     @Volatile
     private var items: List<TaskCardItem> = emptyList()
@@ -140,10 +141,16 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         }
 
     /** Begin a card session immediately (shows the loading state until tasks arrive). */
-    fun begin(sensitivity: Float, density: Float, fromLeft: Boolean) {
+    fun begin(
+        sensitivity: Float,
+        density: Float,
+        fromLeft: Boolean,
+        onSelectionChanged: (() -> Unit)? = null,
+    ) {
         sensitivityPercent = sensitivity.coerceIn(40f, 300f)
         uiDensity = density.coerceAtLeast(1f)
         fromLeftOrigin = fromLeft
+        selectionChangedListener = onSelectionChanged
         loading = true
         items = emptyList()
         selectedTaskCache = null
@@ -194,6 +201,7 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         if (selection.moveBy(dx, dy)) {
             refreshSelectedTask()
             invalidate()
+            selectionChangedListener?.invoke()
         }
     }
 
@@ -211,6 +219,7 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         selectedTaskCache = null
         movedWhileEmptyX = 0f
         movedWhileEmptyY = 0f
+        selectionChangedListener = null
         selection.reset()
     }
 

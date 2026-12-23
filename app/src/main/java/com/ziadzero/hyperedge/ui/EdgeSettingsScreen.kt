@@ -70,6 +70,7 @@ import com.ziadzero.hyperedge.ui.components.PreviewOverlayMode
 import com.ziadzero.hyperedge.ui.components.SettingsHeaderBar
 import com.ziadzero.hyperedge.ui.components.UpdateAvailableBanner
 import kotlin.math.roundToInt
+import java.util.Locale
 
 private const val TEMPLATE_PSEUDO_PREFIX = "__tpl__"
 private const val GAME_PSEUDO_PACKAGE = "__game_mode__"
@@ -858,6 +859,24 @@ private fun MainSettingsContent(
                         enabled = config.masterEnabled,
                         onValueChange = {
                             onConfigChange(config.copy(taskCardTriggerDelayMs = it.roundToInt()))
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = config.longSwipeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    val idleTimeout = config.taskCardIdleTimeoutMs.coerceIn(1000, 3000)
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_task_card_idle_timeout),
+                        valueText = String.format(Locale.US, "%.1f s", idleTimeout / 1000f),
+                        value = idleTimeout / 1000f,
+                        defaultValue = defaultConfig.taskCardIdleTimeoutMs / 1000f,
+                        valueRange = 1f..3f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            onConfigChange(config.copy(taskCardIdleTimeoutMs = (it * 1000f).roundToInt()))
                         },
                     )
                 }

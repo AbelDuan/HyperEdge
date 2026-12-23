@@ -38,6 +38,19 @@ class EdgeConfigTest {
     }
 
     @Test
+    fun taskCardIdleTimeout_roundTripsAndClampsToThreeSeconds() {
+        val decoded = EdgeConfig.fromJson(
+            EdgeConfig(taskCardIdleTimeoutMs = 1500).toJson()
+        )
+        assertEquals(1500, decoded.taskCardIdleTimeoutMs)
+
+        val low = EdgeConfig.fromJson(EdgeConfig(taskCardIdleTimeoutMs = 1).toJson())
+        assertEquals(1000, low.taskCardIdleTimeoutMs)
+        val high = EdgeConfig.fromJson(EdgeConfig(taskCardIdleTimeoutMs = 9999).toJson())
+        assertEquals(3000, high.taskCardIdleTimeoutMs)
+    }
+
+    @Test
     fun hideGestureIndicator_roundTripsAndMigratesLegacyHiddenMode() {
         val on = EdgeConfig.fromJson(EdgeConfig(hideGestureIndicator = true).toJson())
         assertTrue(on.hideGestureIndicator)

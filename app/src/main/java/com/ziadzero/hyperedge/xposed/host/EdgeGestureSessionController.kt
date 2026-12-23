@@ -49,6 +49,7 @@ internal class EdgeGestureSessionController(
 
     interface Callbacks {
         fun runOnOverlayThread(block: () -> Unit)
+        fun runOnStreamThread(block: () -> Unit)
         fun postDelayedOnStreamThread(delayMs: Long, task: Runnable) {}
         fun removeStreamCallbacks(task: Runnable) {}
         fun onRedirect(downEvent: MotionEvent)
@@ -85,6 +86,11 @@ internal class EdgeGestureSessionController(
     private var taskHoldSensitivity = 100f
     private var taskHoldDensity = 3f
     private var taskHoldDelayMs = 180L
+    private var taskHoldIdleTimeoutMs = 2000L
+    private var taskCardIdleTimeoutMs = 2000L
+    private var taskCardIdleRunnable: Runnable? = null
+    private var taskCardsPreloaded = false
+    private var suppressStreamUntilUp = false
     private var lastStreamRawX = 0f
     private var lastStreamRawY = 0f
     private var cardLastX = 0f
@@ -167,6 +173,9 @@ internal class EdgeGestureSessionController(
     fun abortStream(dismissIndicator: Boolean = true) {
         cancelHoldRedirect()
         cancelTaskHold()
+        cancelTaskCardIdleTimeout()
+        taskCardsPreloaded = false
+        suppressStreamUntilUp = false
         recycleSavedDown()
         handlingStream = false
         hapticFiredInStream = false
@@ -195,6 +204,9 @@ internal class EdgeGestureSessionController(
     ): Boolean {
         cancelHoldRedirect()
         cancelTaskHold()
+        cancelTaskCardIdleTimeout()
+        taskCardsPreloaded = false
+        suppressStreamUntilUp = false
         streamFromLeft = side == EdgeSide.LEFT
         hapticFiredInStream = false
         longHapticFiredInStream = false
@@ -275,6 +287,7 @@ internal class EdgeGestureSessionController(
         config: EdgeConfig,
     ): Boolean {
         if (!handlingStream) return false
+        if (suppressStreamUntilUp) return true
         lastStreamRawX = event.rawX
         lastStreamRawY = event.rawY
 
@@ -326,6 +339,7 @@ internal class EdgeGestureSessionController(
         when (result) {
             is GestureEvent.PilferAndStart -> {
                 cancelHoldRedirect()
+                maybePreloadTaskCards(result.side, result.direction, config)
                 callbacks.runOnOverlayThread {
                     indicatorView?.updateGesture(
                         side = result.side,
@@ -344,6 +358,7 @@ internal class EdgeGestureSessionController(
 
             is GestureEvent.Update -> {
                 cancelHoldRedirect()
+                maybePreloadTaskCards(result.side, result.direction, config)
                 val anchor = activeAnchorView
                 if (result.justEnteredLong && config.hapticEnabled && !longHapticFiredInStream) {
                     longHapticFiredInStream = true
@@ -392,6 +407,11 @@ internal class EdgeGestureSessionController(
         config: EdgeConfig,
     ): Boolean {
         if (!handlingStream) return false
+        if (suppressStreamUntilUp) {
+            suppressStreamUntilUp = false
+            handlingStream = false
+            return true
+        }
         if (cardModeActive) {
             return finishTaskCardMode(event.actionMasked == MotionEvent.ACTION_CANCEL)
         }
@@ -491,6 +511,7 @@ internal class EdgeGestureSessionController(
         taskHoldSensitivity = config.taskSwitchSensitivityPercent
         taskHoldDensity = density
         taskHoldDelayMs = config.taskCardTriggerDelayMs.coerceIn(80, 600).toLong()
+        taskHoldIdleTimeoutMs = config.taskCardIdleTimeoutMs.coerceIn(1000, 3000).toLong()
         val task = Runnable {
             taskHoldRunnable = null
             if (handlingStream && !cardModeActive) enterTaskCardMode()
@@ -514,22 +535,16 @@ internal class EdgeGestureSessionController(
         cardModeActive = true
         cardLastX = lastStreamRawX
         cardLastY = lastStreamRawY
+        taskCardIdleTimeoutMs = taskHoldIdleTimeoutMs
         EdgeLog.i(
             "TaskCards: 长滑停驻进入卡片选择 (延迟=${delayMs}ms, 灵敏度=${sensitivity.roundToInt()}%, " +
                 "起点=${if (streamFromLeft) "左" else "右"})",
         )
-        callbacks.runOnOverlayThread {
-            indicatorView?.dismiss()
-            taskCardOverlayView?.begin(sensitivity, density, streamFromLeft)
-        }
         val dm = context.resources.displayMetrics
         val maxCards = TaskCardSelection.visibleLimit(dm.widthPixels, dm.heightPixels)
-        TaskCardsLoader.load(context, maxCards, object : TaskCardsListener {
+        val initial = TaskCardsLoader.load(context, maxCards, object : TaskCardsListener {
             override fun onTaskList(items: List<TaskCardItem>, initialIndex: Int) {
-                callbacks.runOnOverlayThread {
-                    if (!cardModeActive || generation != cardGeneration) return@runOnOverlayThread
-                    taskCardOverlayView?.setTasks(items, initialIndex)
-                }
+                applyTaskList(items, initialIndex, generation)
             }
 
             override fun onThumbnail(taskId: Int, bitmap: Bitmap) {
@@ -539,16 +554,97 @@ internal class EdgeGestureSessionController(
                 }
             }
         })
+        callbacks.runOnOverlayThread {
+            indicatorView?.dismiss()
+            taskCardOverlayView?.begin(sensitivity, density, streamFromLeft) {
+                onTaskCardSelectionChanged(generation)
+            }
+            if (initial != null) {
+                taskCardOverlayView?.setTasks(initial.items, initial.initialIndex)
+                callbacks.runOnStreamThread {
+                    if (cardModeActive && generation == cardGeneration) {
+                        scheduleTaskCardIdleTimeout(generation)
+                    }
+                }
+            }
+        }
     }
 
-    private fun finishTaskCardMode(canceled: Boolean): Boolean {
+    private fun applyTaskList(
+        items: List<TaskCardItem>,
+        initialIndex: Int,
+        generation: Int,
+    ) {
+        callbacks.runOnOverlayThread {
+            if (!cardModeActive || generation != cardGeneration) return@runOnOverlayThread
+            taskCardOverlayView?.setTasks(items, initialIndex)
+            callbacks.runOnStreamThread {
+                if (cardModeActive && generation == cardGeneration) {
+                    scheduleTaskCardIdleTimeout(generation)
+                }
+            }
+        }
+    }
+
+    private fun maybePreloadTaskCards(
+        side: EdgeSide,
+        direction: com.ziadzero.hyperedge.core.model.GestureDirection,
+        config: EdgeConfig,
+    ) {
+        if (taskCardsPreloaded || !config.longSwipeEnabled) return
+        val handle = config.handleFor(side)
+        if (!handle.enabled) return
+        if (handle.actionFor(direction, SwipeLength.LONG) != EdgeAction.TASK_SWITCH) return
+        val context = overlayAppContext ?: return
+        taskCardsPreloaded = true
+        val dm = context.resources.displayMetrics
+        TaskCardsLoader.preload(
+            context,
+            TaskCardSelection.visibleLimit(dm.widthPixels, dm.heightPixels),
+        )
+    }
+
+    private fun onTaskCardSelectionChanged(generation: Int) {
+        callbacks.runOnStreamThread {
+            if (cardModeActive && generation == cardGeneration) {
+                scheduleTaskCardIdleTimeout(generation)
+            }
+        }
+    }
+
+    private fun scheduleTaskCardIdleTimeout(generation: Int) {
+        cancelTaskCardIdleTimeout()
+        val task = Runnable {
+            taskCardIdleRunnable = null
+            if (cardModeActive && generation == cardGeneration && handlingStream) {
+                EdgeLog.i("TaskCards: 选中项 ${taskCardIdleTimeoutMs}ms 未变化，自动退出")
+                finishTaskCardMode(canceled = true, swallowUntilUp = true)
+            }
+        }
+        taskCardIdleRunnable = task
+        callbacks.postDelayedOnStreamThread(taskCardIdleTimeoutMs, task)
+    }
+
+    private fun cancelTaskCardIdleTimeout() {
+        taskCardIdleRunnable?.let { callbacks.removeStreamCallbacks(it) }
+        taskCardIdleRunnable = null
+    }
+
+    private fun finishTaskCardMode(canceled: Boolean, swallowUntilUp: Boolean = false): Boolean {
         cancelHoldRedirect()
         cancelTaskHold()
+        cancelTaskCardIdleTimeout()
         val selectedTask = taskCardOverlayView?.selectedTask()
         val context = overlayAppContext
         val toRedirect = savedDownEvent
         savedDownEvent = null
-        handlingStream = false
+        if (swallowUntilUp) {
+            suppressStreamUntilUp = true
+            handlingStream = true
+        } else {
+            suppressStreamUntilUp = false
+            handlingStream = false
+        }
         hapticFiredInStream = false
         longHapticFiredInStream = false
         activeAnchorView = null

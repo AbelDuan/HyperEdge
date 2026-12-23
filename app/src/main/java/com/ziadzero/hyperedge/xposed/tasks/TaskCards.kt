@@ -10,9 +10,13 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.ziadzero.hyperedge.xposed.EdgeLog
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 /** One recent task shown as a card: its app identity plus a snapshot of the task UI. */
 internal data class TaskCardItem(
@@ -32,6 +36,12 @@ internal interface TaskCardsListener {
     fun onThumbnail(taskId: Int, bitmap: Bitmap)
 }
 
+/** A task list ready to hand straight to the overlay, including every preloaded thumbnail. */
+internal data class TaskCardListSnapshot(
+    val items: List<TaskCardItem>,
+    val initialIndex: Int,
+)
+
 /**
  * Reads the system's recent-task order and loads each task's app icon, label and snapshot.
  *
@@ -46,6 +56,9 @@ internal object TaskCardsLoader {
     private const val ICON_SIZE = 96
     private val INT_CLASS: Class<*> = Int::class.javaPrimitiveType!!
     private val BOOL_CLASS: Class<*> = Boolean::class.javaPrimitiveType!!
+
+    private const val THUMBNAIL_MAX_EDGE = 640
+    private const val PRELOAD_FRESH_MS = 5000L
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val thumbnailExecutor: ExecutorService = Executors.newFixedThreadPool(3) { runnable ->
@@ -65,23 +78,260 @@ internal object TaskCardsLoader {
         val initialIndex: Int,
     )
 
-    fun load(context: Context, maxCards: Int, listener: TaskCardsListener) {
+    private data class CachedTaskList(
+        val result: TaskListResult,
+        val generation: Long,
+        val readAt: Long,
+    )
+
+    private data class CachedThumbnail(
+        val bitmap: Bitmap,
+        val generation: Long,
+        val loadedAt: Long,
+    )
+
+    private class LoadSession(
+        val id: Long,
+        val listener: TaskCardsListener,
+    ) {
+        var listDelivered = false
+    }
+
+    private val cacheLock = Any()
+    private var preloadGeneration = 0L
+    private var nextSessionId = 0L
+    private var cachedList: CachedTaskList? = null
+    private val thumbnailCache = LinkedHashMap<Int, CachedThumbnail>()
+    @Volatile private var activeSession: LoadSession? = null
+    private var refreshRunning = false
+    private var refreshQueued = false
+    private var refreshContext: Context? = null
+    private var refreshMaxCards = 12
+
+    /**
+     * Warm the recent-task list and every snapshot while the user is still reaching the long-swipe
+     * tier. The card overlay can then bind the completed list on its first frame instead of
+     * opening with placeholders and repainting thumbnails one by one.
+     */
+    fun preload(context: Context, maxCards: Int) {
+        val app = context.applicationContext ?: context
+        synchronized(cacheLock) {
+            preloadGeneration++
+        }
+        requestRefresh(app, maxCards, queueIfRunning = true)
+    }
+
+    /**
+     * Attach [listener] for later thumbnail updates. Returns a ready snapshot synchronously when
+     * this gesture's preload has completed, so the caller can draw the full grid on entry.
+     */
+    fun load(context: Context, maxCards: Int, listener: TaskCardsListener): TaskCardListSnapshot? {
         val app = context.applicationContext ?: context
         val limit = maxCards.coerceIn(1, MAX_CARDS)
-        Thread({
+        val session = LoadSession(nextSessionId++, listener)
+        val initial = synchronized(cacheLock) {
+            val now = SystemClock.uptimeMillis()
+            val cached = cachedList
+            val usable = cached != null &&
+                cached.generation == preloadGeneration &&
+                cached.result.items.size <= limit &&
+                now - cached.readAt <= PRELOAD_FRESH_MS
+            val snapshot = if (usable) {
+                TaskCardListSnapshot(
+                    items = bindThumbnailsLocked(cached!!.result.items, cached.generation, cached.readAt),
+                    initialIndex = cached.result.initialIndex,
+                )
+            } else {
+                null
+            }
+            session.listDelivered = snapshot != null
+            activeSession = session
+            snapshot
+        }
+        if (initial == null) requestRefresh(app, maxCards, queueIfRunning = false)
+        return initial
+    }
+
+    private fun requestRefresh(context: Context, maxCards: Int, queueIfRunning: Boolean) {
+        val app = context.applicationContext ?: context
+        var start = false
+        synchronized(cacheLock) {
+            refreshContext = app
+            refreshMaxCards = maxCards.coerceIn(1, MAX_CARDS)
+            if (refreshRunning) {
+                if (queueIfRunning) refreshQueued = true
+            } else {
+                refreshRunning = true
+                start = true
+            }
+        }
+        if (!start) return
+        Thread({ runRefreshLoop() }, "HyperEdgeTaskCards").apply { isDaemon = true }.start()
+    }
+
+    private fun runRefreshLoop() {
+        while (true) {
+            val (app, limit, generation) = synchronized(cacheLock) {
+                val context = refreshContext
+                if (context == null) {
+                    refreshRunning = false
+                    return
+                }
+                Triple(context, refreshMaxCards, preloadGeneration)
+            }
+
             val result = runCatching { readTaskList(app, limit) }.getOrElse { error ->
                 EdgeLog.warn("TaskCards: 读取最近任务失败 (${error.javaClass.simpleName})")
                 TaskListResult(emptyList(), 0)
             }
+            val readAt = SystemClock.uptimeMillis()
             EdgeLog.i("TaskCards: 系统顺序 ${result.items.size} 项，初始选择 #${result.initialIndex}")
-            mainHandler.post { listener.onTaskList(result.items, result.initialIndex) }
-            for (item in result.items) {
-                thumbnailExecutor.execute {
-                    val bitmap = runCatching { loadThumbnail(app, item.taskId) }.getOrNull() ?: return@execute
-                    mainHandler.post { listener.onThumbnail(item.taskId, bitmap) }
+
+            val stillCurrent = synchronized(cacheLock) {
+                if (generation != preloadGeneration) {
+                    false
+                } else {
+                    val ids = result.items.mapTo(HashSet()) { it.taskId }
+                    thumbnailCache.keys.retainAll(ids)
+                    cachedList = CachedTaskList(result, generation, readAt)
+                    true
                 }
             }
-        }, "HyperEdgeTaskCards").apply { isDaemon = true }.start()
+            if (stillCurrent) {
+                activeSession?.let { deliverList(it, result) }
+                loadThumbnails(app, result.items, generation, readAt)
+            }
+
+            synchronized(cacheLock) {
+                if (!refreshQueued) {
+                    refreshRunning = false
+                    return
+                }
+                refreshQueued = false
+            }
+        }
+    }
+
+    private fun deliverList(session: LoadSession, result: TaskListResult) {
+        mainHandler.post {
+            val snapshot = synchronized(cacheLock) {
+                if (activeSession !== session ||
+                    session.listDelivered ||
+                    result !== cachedList?.result ||
+                    cachedList?.generation != preloadGeneration
+                ) {
+                    return@post
+                }
+                session.listDelivered = true
+                val cached = cachedList ?: return@post
+                TaskCardListSnapshot(
+                    items = bindThumbnailsLocked(result.items, cached.generation, cached.readAt),
+                    initialIndex = result.initialIndex,
+                )
+            }
+            session.listener.onTaskList(snapshot.items, snapshot.initialIndex)
+        }
+    }
+
+    private fun loadThumbnails(
+        context: Context,
+        items: List<TaskCardItem>,
+        generation: Long,
+        readAt: Long,
+    ) {
+        if (items.isEmpty()) return
+        val latch = CountDownLatch(items.size)
+        for (item in items) {
+            thumbnailExecutor.execute {
+                try {
+                    val bitmap = runCatching { loadThumbnail(context, item.taskId) }
+                        .getOrNull()
+                        ?.let { raw -> runCatching { scaleThumbnail(raw) }.getOrNull() }
+                        ?: return@execute
+                    val accepted = synchronized(cacheLock) {
+                        val current = cachedList
+                        if (generation != preloadGeneration ||
+                            current?.generation != generation ||
+                            current.result.items.none { it.taskId == item.taskId }
+                        ) {
+                            false
+                        } else {
+                            putThumbnailLocked(item.taskId, bitmap, generation, readAt)
+                            true
+                        }
+                    }
+                    if (!accepted) return@execute
+                    val session = activeSession ?: return@execute
+                    mainHandler.post {
+                        val deliver = synchronized(cacheLock) {
+                            activeSession === session && session.listDelivered &&
+                                generation == preloadGeneration
+                        }
+                        if (deliver) session.listener.onThumbnail(item.taskId, bitmap)
+                    }
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        try {
+            latch.await()
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            EdgeLog.warn("TaskCards: 缩略图预热被中断 (${error.javaClass.simpleName})")
+        }
+    }
+
+    private fun putThumbnailLocked(
+        taskId: Int,
+        bitmap: Bitmap,
+        generation: Long,
+        loadedAt: Long,
+    ) {
+        thumbnailCache.remove(taskId)
+        thumbnailCache[taskId] = CachedThumbnail(bitmap, generation, loadedAt)
+        while (thumbnailCache.size > MAX_CARDS) {
+            val iterator = thumbnailCache.entries.iterator()
+            if (iterator.hasNext()) {
+                iterator.next()
+                iterator.remove()
+            }
+        }
+    }
+
+    private fun bindThumbnailsLocked(
+        items: List<TaskCardItem>,
+        generation: Long,
+        minLoadedAt: Long,
+    ): List<TaskCardItem> = items.map { item ->
+        val cached = thumbnailCache[item.taskId]
+        if (cached != null && cached.generation == generation && cached.loadedAt >= minLoadedAt) {
+            item.copy(thumbnail = cached.bitmap)
+        } else {
+            item
+        }
+    }
+
+    /**
+     * Snapshots arrive at full display resolution. Cards only occupy a few hundred pixels, so
+     * keep a pre-scaled copy and release the full-size source immediately. This cuts the cached
+     * bitmap memory by roughly an order of magnitude and keeps selection redraws cheap.
+     */
+    private fun scaleThumbnail(bitmap: Bitmap): Bitmap? {
+        val longEdge = max(bitmap.width, bitmap.height)
+        if (longEdge <= 0) return null
+        if (longEdge <= THUMBNAIL_MAX_EDGE) return bitmap
+        val scale = THUMBNAIL_MAX_EDGE.toFloat() / longEdge.toFloat()
+        val width = max(1, (bitmap.width * scale).roundToInt())
+        val height = max(1, (bitmap.height * scale).roundToInt())
+        val software = if (bitmap.config == Bitmap.Config.HARDWARE) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        } else {
+            bitmap
+        }
+        val scaled = Bitmap.createScaledBitmap(software, width, height, true)
+        if (software !== bitmap && software !== scaled) software.recycle()
+        return scaled
     }
 
     private fun readTaskList(context: Context, maxCards: Int): TaskListResult {

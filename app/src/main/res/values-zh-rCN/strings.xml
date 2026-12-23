@@ -48,6 +48,7 @@
     <string name="slider_long_swipe_distance">长滑距离</string>
     <string name="slider_task_switch_sensitivity">卡片切换灵敏度</string>
     <string name="slider_task_card_trigger_delay">卡片触发延迟</string>
+    <string name="slider_task_card_idle_timeout">多任务超时</string>
     <string name="dir_straight">直滑</string>
     <string name="dir_diagonal_up">向上滑</string>
     <string name="dir_diagonal_down">向下滑</string>
