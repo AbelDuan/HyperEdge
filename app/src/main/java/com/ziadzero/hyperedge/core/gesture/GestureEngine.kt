@@ -1,6 +1,7 @@
 package com.ziadzero.hyperedge.core.gesture
 
 import com.ziadzero.hyperedge.core.config.EdgeConfig
+import com.ziadzero.hyperedge.core.config.HandleConfig
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.GestureDirection
@@ -252,7 +253,7 @@ class GestureEngine {
                 val triggerPx = swipeReference() * (config.triggerDistancePercent / 100f)
                 val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
                 val handle = config.handleFor(activeSide)
-                val action = handle.actionFor(currentDirection)
+                val action = actionFor(handle, currentDirection, SwipeLength.SHORT)
                 val appPackage = handle.appPackageFor(currentDirection)
                 return GestureEvent.PilferAndStart(
                     side = activeSide,
@@ -313,7 +314,7 @@ class GestureEngine {
             swipeLength = SwipeLength.LONG
         }
 
-        val action = handle.actionFor(currentDirection, swipeLength)
+        val action = actionFor(handle, currentDirection, swipeLength)
         val appPackage = handle.appPackageFor(currentDirection, swipeLength)
 
         return GestureEvent.Update(
@@ -364,7 +365,7 @@ class GestureEngine {
         } else {
             SwipeLength.SHORT
         }
-        val action = handle.actionFor(dir, resolvedLength)
+        val action = actionFor(handle, dir, resolvedLength)
         val appPackage = handle.appPackageFor(dir, resolvedLength)
         reset()
         return when {
@@ -378,6 +379,20 @@ class GestureEngine {
 
     private fun computeEffectiveOffset(inwardDx: Float, dist: Float): Float =
         if (inwardDx <= 0f) 0f else minOf(dist, inwardDx * DIAGONAL_OFFSET_GAIN)
+
+    /** Task cards only exist in the long-swipe tier; never show or commit them as short actions. */
+    private fun actionFor(
+        handle: HandleConfig,
+        direction: GestureDirection,
+        length: SwipeLength,
+    ): EdgeAction {
+        val action = handle.actionFor(direction, length)
+        return if (action == EdgeAction.TASK_SWITCH && length != SwipeLength.LONG) {
+            EdgeAction.NONE
+        } else {
+            action
+        }
+    }
 
     private fun classifyDirection(
         angleDeg: Float,

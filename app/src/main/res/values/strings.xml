@@ -46,6 +46,8 @@
     <string name="toggle_long_swipe">Long swipe</string>
     <string name="toggle_long_swipe_sub">Swipe deeper for extra actions</string>
     <string name="slider_long_swipe_distance">Long swipe distance</string>
+    <string name="slider_task_switch_sensitivity">Card switch sensitivity</string>
+    <string name="slider_task_card_trigger_delay">Card trigger delay</string>
     <string name="dir_straight">Straight</string>
     <string name="dir_diagonal_up">Swipe up</string>
     <string name="dir_diagonal_down">Swipe down</string>
@@ -79,6 +81,8 @@
     <string name="toggle_landscape_sub">Pause in fullscreen videos and games</string>
     <string name="toggle_badge">Show action name</string>
     <string name="toggle_badge_sub">Show label while swiping</string>
+    <string name="setting_gesture_indicator">Gesture hint</string>
+    <string name="setting_gesture_indicator_sub">Off shows it, on hides it</string>
     <string name="toggle_verbose_log">Detailed logs</string>
     <string name="toggle_verbose_log_sub">Write per-gesture traces to logcat (off keeps it quiet)</string>
 
@@ -170,6 +174,7 @@
     <string name="action_home">Home</string>
     <string name="action_recents">Recents</string>
     <string name="action_previous_app">Previous app</string>
+    <string name="action_task_switch">Recent task cards</string>
     <string name="action_notifications">Notifications</string>
     <string name="action_control_center">Control Center</string>
     <string name="action_floating_window">Floating window</string>

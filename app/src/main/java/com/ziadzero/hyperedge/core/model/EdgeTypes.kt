@@ -25,6 +25,11 @@ enum class EdgeAction(val id: String) {
     HOME("home"),
     RECENTS("recents"),
     PREVIOUS_APP("previous_app"),
+    /**
+     * Long-swipe only: releasing right after the long swipe switches to the previous app;
+     * holding still instead opens the recent-task card strip.
+     */
+    TASK_SWITCH("task_switch"),
     NOTIFICATIONS("notifications"),
     CONTROL_CENTER("control_center"),
     FLOATING_WINDOW("floating_window"),

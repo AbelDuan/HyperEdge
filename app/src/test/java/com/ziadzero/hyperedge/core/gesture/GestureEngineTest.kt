@@ -309,6 +309,45 @@ class GestureEngineTest {
     }
 
     @Test
+    fun taskSwitchAction_onlyExistsInLongSwipe() {
+        val longCfg = config.copy(
+            longSwipeEnabled = true,
+            longSwipeDistancePercent = 30f,
+            rightHandle = config.rightHandle.copy(
+                straightAction = EdgeAction.TASK_SWITCH, // invalid short slot must be ignored
+                longStraightAction = EdgeAction.TASK_SWITCH,
+            ),
+        )
+        val engine = GestureEngine()
+        val startY = 1600f
+        send(engine, ACTION_DOWN, 1270f, startY, cfg = longCfg)
+        send(engine, ACTION_MOVE, 1220f, startY, cfg = longCfg)
+
+        val shortUpdate = send(engine, ACTION_MOVE, 1080f, startY, cfg = longCfg) as GestureEvent.Update
+        assertTrue(shortUpdate.armed)
+        assertEquals(SwipeLength.SHORT, shortUpdate.swipeLength)
+        assertEquals(EdgeAction.NONE, shortUpdate.action)
+
+        // Past the long threshold the action becomes selectable.
+        val longUpdate = send(engine, ACTION_MOVE, 800f, startY, cfg = longCfg) as GestureEvent.Update
+        assertEquals(SwipeLength.LONG, longUpdate.swipeLength)
+        assertEquals(EdgeAction.TASK_SWITCH, longUpdate.action)
+
+        assertEquals(
+            GestureEvent.Commit(
+                EdgeSide.RIGHT,
+                GestureDirection.STRAIGHT,
+                EdgeAction.TASK_SWITCH,
+                null,
+                SwipeLength.LONG,
+                anchorX = 1270f,
+                anchorY = 1600f,
+            ),
+            send(engine, ACTION_UP, 800f, startY, cfg = longCfg),
+        )
+    }
+
+    @Test
     fun longSwipe_pullBackToShort_revertsAndCommitsShortAction() {
         val longCfg = config.copy(
             longSwipeEnabled = true,

@@ -96,6 +96,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
     private var armed = false
     private var showBadge = false
     private var isLongSwipe = false
+    private var hideIndicator = false
 
     private var displayAngleDeg = 0f
     private var targetAngleDeg = 0f
@@ -206,7 +207,22 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         appPackage: String? = null,
         isLongSwipe: Boolean = false,
         triggerDistancePx: Float = 0f,
+        hideIndicator: Boolean = false,
     ) {
+        this.hideIndicator = hideIndicator
+        if (hideIndicator) {
+            // No overlay animation at all.
+            finishAnimator?.cancel()
+            finishAnimator = null
+            arrowAnimator?.cancel()
+            arrowAnimator = null
+            backgroundScale = 0f
+            curArrowAlpha = 0
+            arrowPaint.alpha = 0
+            this.armed = false
+            if (visibility != GONE) visibility = GONE
+            return
+        }
         finishAnimator?.cancel()
         val firstShow = visibility != VISIBLE || this.side != side
         val armedChanged = this.armed != armed
@@ -483,6 +499,7 @@ internal class EdgeGestureIndicatorView(context: Context) : View(context) {
         EdgeAction.HOME -> "Home"
         EdgeAction.RECENTS -> "Recents"
         EdgeAction.PREVIOUS_APP -> "Prev App"
+        EdgeAction.TASK_SWITCH -> "Task Cards"
         EdgeAction.NOTIFICATIONS -> "Notifications"
         EdgeAction.CONTROL_CENTER -> "Control Center"
         EdgeAction.FLOATING_WINDOW -> "Freeform"

@@ -825,6 +825,42 @@ private fun MainSettingsContent(
                         },
                     )
                 }
+                AnimatedVisibility(
+                    visible = config.longSwipeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    val taskSensitivity = config.taskSwitchSensitivityPercent.coerceIn(40f, 300f)
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_task_switch_sensitivity),
+                        valueText = "${taskSensitivity.roundToInt()}%",
+                        value = taskSensitivity,
+                        defaultValue = defaultConfig.taskSwitchSensitivityPercent,
+                        valueRange = 40f..300f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            onConfigChange(config.copy(taskSwitchSensitivityPercent = it))
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = config.longSwipeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    val taskDelay = config.taskCardTriggerDelayMs.coerceIn(80, 600)
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_task_card_trigger_delay),
+                        valueText = "${taskDelay} ms",
+                        value = taskDelay.toFloat(),
+                        defaultValue = defaultConfig.taskCardTriggerDelayMs.toFloat(),
+                        valueRange = 80f..600f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            onConfigChange(config.copy(taskCardTriggerDelayMs = it.roundToInt()))
+                        },
+                    )
+                }
                 HyperDivider()
                 if (hasCoverPanel) {
                 HyperToggleRow(
@@ -932,6 +968,16 @@ private fun MainSettingsContent(
                     checked = config.showActionBadge,
                     enabled = config.masterEnabled,
                     onCheckedChange = { onConfigChange(config.copy(showActionBadge = it)) },
+                )
+                HyperDivider()
+                HyperToggleRow(
+                    icon = HyperIcons.Swipe,
+                    iconTint = Color(0xFF4C8DFF),
+                    title = stringResource(R.string.setting_gesture_indicator),
+                    subtitle = stringResource(R.string.setting_gesture_indicator_sub),
+                    checked = config.hideGestureIndicator,
+                    enabled = config.masterEnabled,
+                    onCheckedChange = { onConfigChange(config.copy(hideGestureIndicator = it)) },
                 )
                 HyperDivider()
                 HyperToggleRow(

@@ -88,6 +88,7 @@ internal object SystemUiGestureStubHost {
     @Volatile private var cachedFgKey: String? = "__unset__"
     @Volatile private var displayListener: DisplayManager.DisplayListener? = null
     @Volatile private var activeDisplaySignature: String = ""
+    private var attachRetryRunnable: Runnable? = null
     private val gameFlagCache = HashMap<String, Boolean>()
     /** One stub pair per ON display, so folding never has to migrate a window between panels. */
     private val allStubViews = ArrayList<Pair<EdgeStubWindowView, EdgeStubWindowView>>()
@@ -167,31 +168,7 @@ internal object SystemUiGestureStubHost {
                 currentForegroundPackage = ForegroundAppTracker.currentPackage
                 val initialResolved = resolveCurrent(initialGlobal).config
                 session.attachOverlays(ctx, wm, initialResolved, preferDisplayOverlay = true)
-
-                if (!attachStubsToAllDisplays(ctx)) {
-                    EdgeLog.e("No display accepted the stub windows")
-                    started.set(false)
-                    return@safeRun
-                }
-                activeDisplaySignature = displaySignature(ctx)
-                registerConfigurationCallbacks(ctx)
-
-                EdgeLog.safeRun("SystemUiStubHost.exclusionInit") { registerSystemGestureExclusion() }
-                EdgeLog.safeRun("SystemUiStubHost.receiverInit") { registerSystemStateReceiver(ctx) }
-                EdgeLog.safeRun("SystemUiStubHost.navObserverInit") { registerNavObserver(ctx) }
-                EdgeLog.safeRun("SystemUiStubHost.displayListenerInit") { registerDisplayListener(ctx) }
-
-                ConfigBridge.registerListener { newConfig ->
-                    ForegroundAppTracker.syncEnabled(ctx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
-                    currentForegroundPackage = ForegroundAppTracker.currentPackage
-                    mainHandler.post {
-                        EdgeLog.safeRun("SystemUiStubHost.configUpdate") {
-                            updateActiveUi(resolveCurrent(newConfig).config)
-                        }
-                    }
-                }
-                updateActiveUi(initialResolved)
-                EdgeLog.i("SystemUI native GestureStub host active for HyperOS 4+")
+                beginStubAttachment(ctx, initialResolved)
             }
         }
 
@@ -202,10 +179,53 @@ internal object SystemUiGestureStubHost {
         }
     }
 
+    /**
+     * SystemUI can start while every display is still OFF (for example a restart while the
+     * screen is asleep). addView() for each stub is then skipped because the display loop only
+     * attaches to displays in STATE_ON; without a retry the host would silently stay dead until
+     * the next reboot even after the user wakes the phone. Keep retrying until a display turns on.
+     */
+    private fun beginStubAttachment(ctx: Context, initialResolved: EdgeConfig) {
+        if (!started.get()) return
+        EdgeLog.safeRun("SystemUiStubHost.start") {
+            if (!attachStubsToAllDisplays(ctx)) {
+                if (attachRetryRunnable == null) {
+                    EdgeLog.warn("No display accepted the stub windows yet; retrying until one turns on")
+                }
+                val retry = Runnable { beginStubAttachment(ctx, initialResolved) }
+                attachRetryRunnable = retry
+                mainHandler.postDelayed(retry, 500L)
+                return@safeRun
+            }
+            attachRetryRunnable = null
+            activeDisplaySignature = displaySignature(ctx)
+            registerConfigurationCallbacks(ctx)
+
+            EdgeLog.safeRun("SystemUiStubHost.exclusionInit") { registerSystemGestureExclusion() }
+            EdgeLog.safeRun("SystemUiStubHost.receiverInit") { registerSystemStateReceiver(ctx) }
+            EdgeLog.safeRun("SystemUiStubHost.navObserverInit") { registerNavObserver(ctx) }
+            EdgeLog.safeRun("SystemUiStubHost.displayListenerInit") { registerDisplayListener(ctx) }
+
+            ConfigBridge.registerListener { newConfig ->
+                ForegroundAppTracker.syncEnabled(ctx, newConfig.appRules.isNotEmpty(), ::handleForegroundPackageChanged)
+                currentForegroundPackage = ForegroundAppTracker.currentPackage
+                mainHandler.post {
+                    EdgeLog.safeRun("SystemUiStubHost.configUpdate") {
+                        updateActiveUi(resolveCurrent(newConfig).config)
+                    }
+                }
+            }
+            updateActiveUi(initialResolved)
+            EdgeLog.i("SystemUI native GestureStub host active for HyperOS 4+")
+        }
+    }
+
     fun stop() {
         if (!started.getAndSet(false)) return
         val teardown = Runnable {
             EdgeLog.safeRun("SystemUiGestureStubHost.stop") {
+                attachRetryRunnable?.let { mainHandler.removeCallbacks(it) }
+                attachRetryRunnable = null
                 ForegroundAppTracker.stop()
                 currentForegroundPackage = null
                 cachedGlobalConfig = null

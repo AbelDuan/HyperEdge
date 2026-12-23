@@ -25,7 +25,8 @@ object ActionMetadata {
         EdgeAction.BACK,
         EdgeAction.HOME,
         EdgeAction.RECENTS,
-        EdgeAction.PREVIOUS_APP -> ActionCategory.NAVIGATION
+        EdgeAction.PREVIOUS_APP,
+        EdgeAction.TASK_SWITCH -> ActionCategory.NAVIGATION
 
         EdgeAction.NOTIFICATIONS,
         EdgeAction.CONTROL_CENTER,
@@ -56,6 +57,7 @@ object ActionMetadata {
         EdgeAction.HOME -> HyperIcons.Home
         EdgeAction.RECENTS -> HyperIcons.Recents
         EdgeAction.PREVIOUS_APP -> HyperIcons.PreviousApp
+        EdgeAction.TASK_SWITCH -> HyperIcons.Recents
         EdgeAction.NOTIFICATIONS -> HyperIcons.Notifications
         EdgeAction.CONTROL_CENTER -> HyperIcons.ControlCenter
         EdgeAction.FLOATING_WINDOW -> HyperIcons.FloatingWindow
@@ -83,7 +85,8 @@ object ActionMetadata {
         EdgeAction.BACK,
         EdgeAction.HOME,
         EdgeAction.RECENTS,
-        EdgeAction.PREVIOUS_APP -> if (isDark) Color(0xFF3B8DFF) else Color(0xFF0D84FF)
+        EdgeAction.PREVIOUS_APP,
+        EdgeAction.TASK_SWITCH -> if (isDark) Color(0xFF3B8DFF) else Color(0xFF0D84FF)
 
         EdgeAction.NOTIFICATIONS,
         EdgeAction.CONTROL_CENTER -> if (isDark) Color(0xFF30D18A) else Color(0xFF16A366)
@@ -137,6 +140,7 @@ fun actionLabel(action: EdgeAction): String = when (action) {
     EdgeAction.HOME -> stringResource(R.string.action_home)
     EdgeAction.RECENTS -> stringResource(R.string.action_recents)
     EdgeAction.PREVIOUS_APP -> stringResource(R.string.action_previous_app)
+    EdgeAction.TASK_SWITCH -> stringResource(R.string.action_task_switch)
     EdgeAction.NOTIFICATIONS -> stringResource(R.string.action_notifications)
     EdgeAction.CONTROL_CENTER -> stringResource(R.string.action_control_center)
     EdgeAction.FLOATING_WINDOW -> stringResource(R.string.action_floating_window)

@@ -1,6 +1,9 @@
 package com.ziadzero.hyperedge.xposed.host
 
+import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
@@ -10,14 +13,21 @@ import com.ziadzero.hyperedge.core.config.EdgeConfig
 import com.ziadzero.hyperedge.core.gesture.EdgeHitTest
 import com.ziadzero.hyperedge.core.gesture.GestureEngine
 import com.ziadzero.hyperedge.core.gesture.GestureEngine.GestureEvent
+import com.ziadzero.hyperedge.core.gesture.TaskCardSelection
 import com.ziadzero.hyperedge.core.model.EdgeAction
 import com.ziadzero.hyperedge.core.model.EdgeSide
 import com.ziadzero.hyperedge.core.model.SwipeLength
 import com.ziadzero.hyperedge.xposed.EdgeLog
+import com.ziadzero.hyperedge.xposed.actions.NavigationWindowActions
 import com.ziadzero.hyperedge.xposed.overlay.EdgeGestureIndicatorView
 import com.ziadzero.hyperedge.xposed.overlay.EdgeHandlePreviewView
+import com.ziadzero.hyperedge.xposed.overlay.TaskCardOverlayView
+import com.ziadzero.hyperedge.xposed.tasks.TaskCardItem
+import com.ziadzero.hyperedge.xposed.tasks.TaskCardsListener
+import com.ziadzero.hyperedge.xposed.tasks.TaskCardsLoader
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * Shared touch-stream, single-tick haptic gating, stationary-hold redirect, and overlay lifecycle
@@ -30,6 +40,11 @@ internal class EdgeGestureSessionController(
     private val redirectOnBareTap: Boolean = false,
     private val callbacks: Callbacks,
 ) {
+
+    private companion object {
+        /** Finger movement below this is resting jitter, not an intent to keep swiping. */
+        const val TASK_HOLD_MOVE_SLOP_DP = 2.5f
+    }
 
     interface Callbacks {
         fun runOnOverlayThread(block: () -> Unit)
@@ -53,6 +68,8 @@ internal class EdgeGestureSessionController(
 
     @Volatile private var indicatorView: EdgeGestureIndicatorView? = null
     @Volatile private var handlePreviewView: EdgeHandlePreviewView? = null
+    @Volatile private var taskCardOverlayView: TaskCardOverlayView? = null
+    @Volatile private var overlayAppContext: Context? = null
 
     // Touch stream state accessed strictly on the host's touch/stream looper.
     private var handlingStream = false
@@ -61,6 +78,20 @@ internal class EdgeGestureSessionController(
     private var savedDownEvent: MotionEvent? = null
     private var holdRedirectRunnable: Runnable? = null
     private var activeAnchorView: View? = null
+    private var taskHoldRunnable: Runnable? = null
+    private var taskHoldAnchorX = 0f
+    private var taskHoldAnchorY = 0f
+    private var taskHoldSensitivity = 100f
+    private var taskHoldDensity = 3f
+    private var taskHoldDelayMs = 180L
+    private var lastStreamRawX = 0f
+    private var lastStreamRawY = 0f
+    private var cardLastX = 0f
+    private var cardLastY = 0f
+    private var streamFromLeft = false
+
+    @Volatile private var cardModeActive = false
+    @Volatile private var cardGeneration = 0
 
     val isHandlingStream: Boolean
         get() = handlingStream
@@ -79,8 +110,13 @@ internal class EdgeGestureSessionController(
                 it.attachIfNeeded(wm, preferDisplayOverlay)
                 it.applyConfig(initialConfig)
             }
+            val cards = TaskCardOverlayView(context).also {
+                it.attachIfNeeded(wm, preferDisplayOverlay)
+            }
             indicatorView = indicator
             handlePreviewView = preview
+            taskCardOverlayView = cards
+            overlayAppContext = context.applicationContext ?: context
         }
     }
 
@@ -100,17 +136,21 @@ internal class EdgeGestureSessionController(
     ) {
         val ind = indicatorView
         val prv = handlePreviewView
+        val cards = taskCardOverlayView
         indicatorView = null
         handlePreviewView = null
+        taskCardOverlayView = null
+        overlayAppContext = null
         abortStream(dismissIndicator = false)
 
-        if (wm != null && (ind != null || prv != null)) {
+        if (wm != null && (ind != null || prv != null || cards != null)) {
             if (overlayLooper != null && overlayHandler != null && Looper.myLooper() != overlayLooper) {
                 val latch = CountDownLatch(1)
                 overlayHandler.post {
                     runCatching {
                         ind?.detach(wm)
                         prv?.detach(wm)
+                        cards?.detach(wm)
                     }
                     latch.countDown()
                 }
@@ -118,21 +158,26 @@ internal class EdgeGestureSessionController(
             } else {
                 ind?.detach(wm)
                 prv?.detach(wm)
+                cards?.detach(wm)
             }
         }
     }
 
     fun abortStream(dismissIndicator: Boolean = true) {
         cancelHoldRedirect()
+        cancelTaskHold()
         recycleSavedDown()
         handlingStream = false
         hapticFiredInStream = false
         longHapticFiredInStream = false
         activeAnchorView = null
+        cardModeActive = false
+        cardGeneration++
         gestureEngine.reset()
         callbacks.onStreamEnded()
-        if (dismissIndicator) {
-            callbacks.runOnOverlayThread { indicatorView?.dismiss() }
+        callbacks.runOnOverlayThread {
+            if (dismissIndicator) indicatorView?.dismiss()
+            taskCardOverlayView?.dismissNow()
         }
     }
 
@@ -148,10 +193,19 @@ internal class EdgeGestureSessionController(
         extraBlocked: Boolean = false,
     ): Boolean {
         cancelHoldRedirect()
+        cancelTaskHold()
+        streamFromLeft = side == EdgeSide.LEFT
         hapticFiredInStream = false
         longHapticFiredInStream = false
         recycleSavedDown()
         activeAnchorView = null
+        lastStreamRawX = event.rawX
+        lastStreamRawY = event.rawY
+        if (cardModeActive) {
+            cardModeActive = false
+            cardGeneration++
+            callbacks.runOnOverlayThread { taskCardOverlayView?.dismissNow() }
+        }
 
         if (!EdgeHitTest.isPointInActiveHandle(
                 side = side,
@@ -220,6 +274,21 @@ internal class EdgeGestureSessionController(
         config: EdgeConfig,
     ): Boolean {
         if (!handlingStream) return false
+        lastStreamRawX = event.rawX
+        lastStreamRawY = event.rawY
+
+        // Once the long-swipe card strip is up, the rest of the touch stream only moves the
+        // card selection; it must not feed GestureEngine (which would commit on release).
+        if (cardModeActive) {
+            val dx = event.rawX - cardLastX
+            val dy = event.rawY - cardLastY
+            cardLastX = event.rawX
+            cardLastY = event.rawY
+            if (dx != 0f || dy != 0f) {
+                callbacks.runOnOverlayThread { taskCardOverlayView?.moveBy(dx, dy) }
+            }
+            return true
+        }
 
         val result = gestureEngine.onMotionEvent(
             actionMasked = MotionEvent.ACTION_MOVE,
@@ -237,6 +306,7 @@ internal class EdgeGestureSessionController(
 
         if (!gestureEngine.isTrackingOrActive()) {
             cancelHoldRedirect()
+            cancelTaskHold()
             val toRedirect = savedDownEvent
             handlingStream = false
             hapticFiredInStream = false
@@ -266,6 +336,7 @@ internal class EdgeGestureSessionController(
                         showBadge = config.showActionBadge,
                         appPackage = result.appPackage,
                         triggerDistancePx = screenW * (config.triggerDistancePercent / 100f),
+                        hideIndicator = config.hideGestureIndicator,
                     )
                 }
             }
@@ -294,16 +365,19 @@ internal class EdgeGestureSessionController(
                         appPackage = result.appPackage,
                         isLongSwipe = longActive,
                         triggerDistancePx = screenW * (config.triggerDistancePercent / 100f),
+                        hideIndicator = config.hideGestureIndicator,
                     )
                 }
+                updateTaskHoldCandidate(result, event.rawX, event.rawY, density, config)
             }
 
             GestureEvent.Cancel -> {
                 cancelHoldRedirect()
+                cancelTaskHold()
                 callbacks.runOnOverlayThread { indicatorView?.dismiss() }
             }
 
-            GestureEvent.None, is GestureEvent.Commit -> Unit
+            GestureEvent.None, is GestureEvent.Commit -> cancelTaskHold()
         }
         return true
     }
@@ -317,8 +391,12 @@ internal class EdgeGestureSessionController(
         config: EdgeConfig,
     ): Boolean {
         if (!handlingStream) return false
+        if (cardModeActive) {
+            return finishTaskCardMode(event.actionMasked == MotionEvent.ACTION_CANCEL)
+        }
 
         cancelHoldRedirect()
+        cancelTaskHold()
         val actionMasked = event.actionMasked
         val wasTrackingOnly = actionMasked == MotionEvent.ACTION_UP && gestureEngine.isTracking()
         val result = gestureEngine.onMotionEvent(
@@ -371,5 +449,181 @@ internal class EdgeGestureSessionController(
     private fun recycleSavedDown() {
         savedDownEvent?.recycle()
         savedDownEvent = null
+    }
+
+    // ------------------------------------------------------------ long-swipe task cards
+
+    private fun updateTaskHoldCandidate(
+        result: GestureEvent.Update,
+        rawX: Float,
+        rawY: Float,
+        density: Float,
+        config: EdgeConfig,
+    ) {
+        if (result.swipeLength != SwipeLength.LONG || result.action != EdgeAction.TASK_SWITCH) {
+            cancelTaskHold()
+            return
+        }
+        val existing = taskHoldRunnable
+        if (existing == null) {
+            scheduleTaskHold(rawX, rawY, density, config)
+            return
+        }
+        val slop = TASK_HOLD_MOVE_SLOP_DP * density
+        val dx = rawX - taskHoldAnchorX
+        val dy = rawY - taskHoldAnchorY
+        if (dx * dx + dy * dy > slop * slop) {
+            callbacks.removeStreamCallbacks(existing)
+            taskHoldRunnable = null
+            scheduleTaskHold(rawX, rawY, density, config)
+        }
+    }
+
+    private fun scheduleTaskHold(
+        rawX: Float,
+        rawY: Float,
+        density: Float,
+        config: EdgeConfig,
+    ) {
+        taskHoldAnchorX = rawX
+        taskHoldAnchorY = rawY
+        taskHoldSensitivity = config.taskSwitchSensitivityPercent
+        taskHoldDensity = density
+        taskHoldDelayMs = config.taskCardTriggerDelayMs.coerceIn(80, 600).toLong()
+        val task = Runnable {
+            taskHoldRunnable = null
+            if (handlingStream && !cardModeActive) enterTaskCardMode()
+        }
+        taskHoldRunnable = task
+        callbacks.postDelayedOnStreamThread(taskHoldDelayMs, task)
+    }
+
+    private fun cancelTaskHold() {
+        taskHoldRunnable?.let { callbacks.removeStreamCallbacks(it) }
+        taskHoldRunnable = null
+    }
+
+    private fun enterTaskCardMode() {
+        if (cardModeActive || !handlingStream) return
+        val context = overlayAppContext ?: return
+        val sensitivity = taskHoldSensitivity
+        val density = taskHoldDensity
+        val delayMs = taskHoldDelayMs
+        val generation = ++cardGeneration
+        cardModeActive = true
+        cardLastX = lastStreamRawX
+        cardLastY = lastStreamRawY
+        EdgeLog.i(
+            "TaskCards: 长滑停驻进入卡片选择 (延迟=${delayMs}ms, 灵敏度=${sensitivity.roundToInt()}%, " +
+                "起点=${if (streamFromLeft) "左" else "右"})",
+        )
+        callbacks.runOnOverlayThread {
+            indicatorView?.dismiss()
+            taskCardOverlayView?.begin(sensitivity, density, streamFromLeft)
+        }
+        val dm = context.resources.displayMetrics
+        val maxCards = TaskCardSelection.visibleLimit(dm.widthPixels, dm.heightPixels)
+        TaskCardsLoader.load(context, maxCards, object : TaskCardsListener {
+            override fun onTaskList(items: List<TaskCardItem>, initialIndex: Int) {
+                callbacks.runOnOverlayThread {
+                    if (!cardModeActive || generation != cardGeneration) return@runOnOverlayThread
+                    taskCardOverlayView?.setTasks(items, initialIndex)
+                }
+            }
+
+            override fun onThumbnail(taskId: Int, bitmap: Bitmap) {
+                callbacks.runOnOverlayThread {
+                    if (!cardModeActive || generation != cardGeneration) return@runOnOverlayThread
+                    taskCardOverlayView?.setThumbnail(taskId, bitmap)
+                }
+            }
+        })
+    }
+
+    private fun finishTaskCardMode(canceled: Boolean): Boolean {
+        cancelHoldRedirect()
+        cancelTaskHold()
+        val selectedTask = taskCardOverlayView?.selectedTask()
+        val context = overlayAppContext
+        val toRedirect = savedDownEvent
+        savedDownEvent = null
+        handlingStream = false
+        hapticFiredInStream = false
+        longHapticFiredInStream = false
+        activeAnchorView = null
+        gestureEngine.reset()
+        cardModeActive = false
+        cardGeneration++
+        callbacks.onStreamEnded()
+        callbacks.runOnOverlayThread {
+            taskCardOverlayView?.dismissNow()
+            indicatorView?.dismiss()
+        }
+        toRedirect?.recycle()
+
+        if (canceled) {
+            EdgeLog.i("TaskCards: 手势取消，关闭卡片")
+            return true
+        }
+        if (selectedTask != null && context != null) {
+            EdgeLog.i("TaskCards: 松手切换到 task=${selectedTask.taskId} (alive=${selectedTask.alive})")
+            activateSelectedTask(context, selectedTask)
+        } else if (context != null) {
+            EdgeLog.i("TaskCards: 尚未选中任务，回退上一个应用")
+            NavigationWindowActions.performPreviousApp(context, null)
+        }
+        return true
+    }
+
+    /**
+     * A persisted Recents entry can outlive its activities. moveTaskToFront() alone then has no
+     * activity to show (the selected app never appears). Use the live task when there is one,
+     * verify it actually reached the front, and otherwise relaunch its base intent.
+     */
+    private fun activateSelectedTask(context: Context, selected: TaskCardItem) {
+        if (selected.alive && switchToTask(context, selected.taskId) &&
+            isTaskAtFront(context, selected.taskId)
+        ) {
+            return
+        }
+        if (launchTask(context, selected)) {
+            if (!selected.alive) {
+                EdgeLog.i("TaskCards: task=${selected.taskId} 没有存活的活动，已按 baseIntent 启动")
+            }
+            return
+        }
+        EdgeLog.warn("TaskCards: 切换任务失败，回退上一个应用")
+        NavigationWindowActions.performPreviousApp(context, null)
+    }
+
+    private fun switchToTask(context: Context, taskId: Int): Boolean = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return@runCatching false
+        am.moveTaskToFront(taskId, ActivityManager.MOVE_TASK_WITH_HOME)
+        true
+    }.getOrElse { error ->
+        EdgeLog.warn("TaskCards: moveTaskToFront 异常 (${error.javaClass.simpleName})")
+        false
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isTaskAtFront(context: Context, taskId: Int): Boolean = runCatching {
+        val top = (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+            ?.getRunningTasks(1)?.firstOrNull() ?: return@runCatching false
+        top.taskId == taskId
+    }.getOrDefault(false)
+
+    private fun launchTask(context: Context, selected: TaskCardItem): Boolean {
+        val intent = selected.launchIntent?.let { Intent(it) }
+            ?: context.packageManager.getLaunchIntentForPackage(selected.packageName)
+            ?: return false
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse { error ->
+            EdgeLog.warn("TaskCards: 启动任务 ${selected.taskId} 失败 (${error.javaClass.simpleName})")
+            false
+        }
     }
 }

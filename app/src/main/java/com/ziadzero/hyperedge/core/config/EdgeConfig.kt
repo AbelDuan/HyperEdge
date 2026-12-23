@@ -240,6 +240,18 @@ data class EdgeConfig(
     val gameTemplateId: String? = null,
     /** Standalone game-mode rule; takes precedence over [gameTemplateId] for game packages. */
     val gameRule: AppRule? = null,
+    /**
+     * Recent-task card strip sensitivity, 100 = 32dp of finger travel per card.
+     * Higher values need less movement to switch cards.
+     */
+    val taskSwitchSensitivityPercent: Float = 100f,
+    /**
+     * How long the finger must stay resting after entering a long swipe before the recent-task
+     * card grid opens. A long swipe released immediately still switches to the previous app.
+     */
+    val taskCardTriggerDelayMs: Int = 180,
+    /** When true the entire edge-gesture indicator animation is suppressed. */
+    val hideGestureIndicator: Boolean = false,
 ) {
     /** Applies the cover-screen overrides when the gesture runs on the small panel. */
     fun forPanel(innerPanel: Boolean): EdgeConfig {
@@ -344,6 +356,8 @@ data class EdgeConfig(
             outerScreenLongSwipePercent = outerScreenLongSwipePercent?.coerceIn(20f, 80f),
             outerLeftHandle = outerLeftHandle?.sanitized(),
             outerRightHandle = outerRightHandle?.sanitized(),
+            taskSwitchSensitivityPercent = taskSwitchSensitivityPercent.coerceIn(40f, 300f),
+            taskCardTriggerDelayMs = taskCardTriggerDelayMs.coerceIn(80, 600),
             appRules = cleanRules,
             templates = templates.mapNotNull { it.sanitized().takeIf { t -> t.id.isNotEmpty() } },
             customGamePackages = customGamePackages.mapNotNull { it.trim().takeIf(String::isNotEmpty) }.toSet(),
@@ -373,6 +387,9 @@ data class EdgeConfig(
         }
         gameTemplateId?.let { put("gameTemplateId", it) }
         gameRule?.let { put("gameRule", it.toJsonObject()) }
+        put("taskSwitchSensitivityPercent", taskSwitchSensitivityPercent.toDouble())
+        put("taskCardTriggerDelayMs", taskCardTriggerDelayMs)
+        put("hideGestureIndicator", hideGestureIndicator)
         if (customGamePackages.isNotEmpty()) {
             val arr = JSONArray()
             for (pkg in customGamePackages) arr.put(pkg)
@@ -482,6 +499,15 @@ data class EdgeConfig(
                     customGamePackages = parseStringSet(obj.optJSONArray("customGames")),
                     gameTemplateId = obj.optString("gameTemplateId", "").trim().takeIf { it.isNotEmpty() },
                     gameRule = AppRule.fromJsonObject(obj.optJSONObject("gameRule")),
+                    taskSwitchSensitivityPercent = obj.optDouble(
+                        "taskSwitchSensitivityPercent",
+                        100.0,
+                    ).toFloat(),
+                    taskCardTriggerDelayMs = obj.optInt("taskCardTriggerDelayMs", 180),
+                    hideGestureIndicator = obj.optBoolean(
+                        "hideGestureIndicator",
+                        obj.optString("gestureIndicatorMode", "full") == "hidden",
+                    ),
                 ).sanitized()
             }.getOrElse { EdgeConfig() }
         }

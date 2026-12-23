@@ -56,6 +56,7 @@ internal object HyperActionExecutor {
         anchorY: Float? = null,
     ) {
         if (action == EdgeAction.NONE) return
+        EdgeLog.i("ActionExecutor: action=${action.id} pkg=${appPackage ?: "-"}")
         EdgeLog.safeRun("Execute.${action.id}") {
             when (action) {
                 EdgeAction.NONE -> Unit
@@ -67,6 +68,11 @@ internal object HyperActionExecutor {
                     NavigationWindowActions.performRecents(context, PanelController.commandQueue())
                 }
                 EdgeAction.PREVIOUS_APP -> PanelController.runAfterCollapse(mainHandler) {
+                    NavigationWindowActions.performPreviousApp(context, PanelController.commandQueue())
+                }
+                // Long swipe + immediate release: same semantics as PREVIOUS_APP.
+                // Holding still keeps the gesture in the session controller's card mode instead.
+                EdgeAction.TASK_SWITCH -> PanelController.runAfterCollapse(mainHandler) {
                     NavigationWindowActions.performPreviousApp(context, PanelController.commandQueue())
                 }
                 EdgeAction.NOTIFICATIONS -> PanelController.performNotifications(context, mainHandler)

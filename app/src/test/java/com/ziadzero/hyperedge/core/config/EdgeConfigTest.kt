@@ -12,6 +12,45 @@ import org.junit.Test
 class EdgeConfigTest {
 
     @Test
+    fun taskSwitchSensitivity_roundTripsAndClamps() {
+        val decoded = EdgeConfig.fromJson(
+            EdgeConfig(taskSwitchSensitivityPercent = 175f).toJson()
+        )
+        assertEquals(175f, decoded.taskSwitchSensitivityPercent, 0.001f)
+
+        val low = EdgeConfig.fromJson(EdgeConfig(taskSwitchSensitivityPercent = 5f).toJson())
+        assertEquals(40f, low.taskSwitchSensitivityPercent, 0.001f)
+        val high = EdgeConfig.fromJson(EdgeConfig(taskSwitchSensitivityPercent = 999f).toJson())
+        assertEquals(300f, high.taskSwitchSensitivityPercent, 0.001f)
+    }
+
+    @Test
+    fun taskCardTriggerDelay_roundTripsAndClamps() {
+        val decoded = EdgeConfig.fromJson(
+            EdgeConfig(taskCardTriggerDelayMs = 120).toJson()
+        )
+        assertEquals(120, decoded.taskCardTriggerDelayMs)
+
+        val low = EdgeConfig.fromJson(EdgeConfig(taskCardTriggerDelayMs = 1).toJson())
+        assertEquals(80, low.taskCardTriggerDelayMs)
+        val high = EdgeConfig.fromJson(EdgeConfig(taskCardTriggerDelayMs = 9999).toJson())
+        assertEquals(600, high.taskCardTriggerDelayMs)
+    }
+
+    @Test
+    fun hideGestureIndicator_roundTripsAndMigratesLegacyHiddenMode() {
+        val on = EdgeConfig.fromJson(EdgeConfig(hideGestureIndicator = true).toJson())
+        assertTrue(on.hideGestureIndicator)
+        val off = EdgeConfig.fromJson(EdgeConfig(hideGestureIndicator = false).toJson())
+        assertFalse(off.hideGestureIndicator)
+
+        // Old three-state configs: "hidden" stays hidden; other modes show the default indicator.
+        assertTrue(EdgeConfig.fromJson("""{"gestureIndicatorMode":"hidden"}""").hideGestureIndicator)
+        assertFalse(EdgeConfig.fromJson("""{"gestureIndicatorMode":"arrow_only"}""").hideGestureIndicator)
+        assertFalse(EdgeConfig.fromJson("""{"gestureIndicatorMode":"full"}""").hideGestureIndicator)
+    }
+
+    @Test
     fun jsonRoundTrip_preservesAllFields() {
         val original = EdgeConfig(
             masterEnabled = false,

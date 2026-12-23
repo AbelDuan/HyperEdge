@@ -56,7 +56,11 @@ fun ActionPickerSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val primary = MaterialTheme.colorScheme.primary
     val grouped = ActionCategory.entries.map { cat ->
-        cat to EdgeAction.entries.filter { ActionMetadata.category(it) == cat }
+        cat to EdgeAction.entries.filter { action ->
+            ActionMetadata.category(action) == cat &&
+                // Task cards are a long-swipe-only action; hide them from short slots.
+                (action != EdgeAction.TASK_SWITCH || swipeLength == SwipeLength.LONG)
+        }
     }
 
     ModalBottomSheet(

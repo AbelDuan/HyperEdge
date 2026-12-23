@@ -1,0 +1,279 @@
+package com.ziadzero.hyperedge.xposed.tasks
+
+import android.app.ActivityManager
+import android.app.TaskInfo
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import com.ziadzero.hyperedge.xposed.EdgeLog
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/** One recent task shown as a card: its app identity plus a snapshot of the task UI. */
+internal data class TaskCardItem(
+    val taskId: Int,
+    val packageName: String,
+    val label: String,
+    val icon: Bitmap?,
+    val thumbnail: Bitmap? = null,
+    /** Base task intent, used to relaunch an empty persisted recents entry. */
+    val launchIntent: Intent? = null,
+    /** False for a persisted recents row whose task currently has no live activities. */
+    val alive: Boolean = true,
+)
+
+internal interface TaskCardsListener {
+    fun onTaskList(items: List<TaskCardItem>, initialIndex: Int)
+    fun onThumbnail(taskId: Int, bitmap: Bitmap)
+}
+
+/**
+ * Reads the system's recent-task order and loads each task's app icon, label and snapshot.
+ *
+ * Task order is never sorted locally: the list is taken verbatim from the system recent tasks
+ * (most recent first) so the card strip matches the system's own task order. Snapshots load
+ * asynchronously over the task list callback so cards appear immediately and fill in as their
+ * thumbnails arrive.
+ */
+internal object TaskCardsLoader {
+    const val MAX_CARDS = 20
+    private const val QUERY_LIMIT = 32
+    private const val ICON_SIZE = 96
+    private val INT_CLASS: Class<*> = Int::class.javaPrimitiveType!!
+    private val BOOL_CLASS: Class<*> = Boolean::class.javaPrimitiveType!!
+
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+    private val thumbnailExecutor: ExecutorService = Executors.newFixedThreadPool(3) { runnable ->
+        Thread(runnable, "HyperEdgeTaskThumbs").apply {
+            isDaemon = true
+            priority = Thread.NORM_PRIORITY - 1
+        }
+    }
+    private val blockedPackages = setOf(
+        "com.android.systemui",
+        "com.miui.home",
+        "com.mi.android.globallauncher",
+    )
+
+    private data class TaskListResult(
+        val items: List<TaskCardItem>,
+        val initialIndex: Int,
+    )
+
+    fun load(context: Context, maxCards: Int, listener: TaskCardsListener) {
+        val app = context.applicationContext ?: context
+        val limit = maxCards.coerceIn(1, MAX_CARDS)
+        Thread({
+            val result = runCatching { readTaskList(app, limit) }.getOrElse { error ->
+                EdgeLog.warn("TaskCards: 读取最近任务失败 (${error.javaClass.simpleName})")
+                TaskListResult(emptyList(), 0)
+            }
+            EdgeLog.i("TaskCards: 系统顺序 ${result.items.size} 项，初始选择 #${result.initialIndex}")
+            mainHandler.post { listener.onTaskList(result.items, result.initialIndex) }
+            for (item in result.items) {
+                thumbnailExecutor.execute {
+                    val bitmap = runCatching { loadThumbnail(app, item.taskId) }.getOrNull() ?: return@execute
+                    mainHandler.post { listener.onThumbnail(item.taskId, bitmap) }
+                }
+            }
+        }, "HyperEdgeTaskCards").apply { isDaemon = true }.start()
+    }
+
+    private fun readTaskList(context: Context, maxCards: Int): TaskListResult {
+        val raw = readSystemTasks(context)
+        if (raw.isEmpty()) return TaskListResult(emptyList(), 0)
+
+        val pm = context.packageManager
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        @Suppress("DEPRECATION")
+        val running = runCatching { am?.getRunningTasks(64) }.getOrNull().orEmpty()
+        val aliveTaskIds = running.mapTo(HashSet()) { it.taskId }
+        val currentPkg = running.firstOrNull()?.topActivity?.packageName
+            ?: packageOf(raw.firstOrNull())
+        // Mirror NavigationWindowActions.performPreviousApp so the initially selected card is
+        // exactly the task an immediate release would switch to.
+        val previousTaskId = if (running.size >= 2) {
+            running.drop(1).firstOrNull { info ->
+                val pkg = info.topActivity?.packageName
+                pkg != null &&
+                    pkg != currentPkg &&
+                    pkg !in blockedPackages
+            }?.taskId ?: running[1].taskId
+        } else {
+            null
+        }
+        val out = ArrayList<TaskCardItem>()
+        val seenTaskIds = HashSet<Int>()
+        for (task in raw) {
+            val taskId = task.taskId
+            if (taskId <= 0 || !seenTaskIds.add(taskId)) continue
+            val pkg = packageOf(task) ?: continue
+            if (pkg in blockedPackages) continue
+
+            val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
+            val label = appInfo?.let {
+                runCatching { pm.getApplicationLabel(it).toString() }.getOrNull()
+            }?.takeIf { it.isNotBlank() }
+                ?: runCatching { task.taskDescription?.label?.toString() }.getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                ?: pkg
+            val icon = appInfo?.let { loadIcon(pm, it) }
+            // A Recents entry can outlive its activities (for example an app killed for memory).
+            // moveTaskToFront() on such an entry has nothing to show, so remember the base
+            // intent to relaunch the app when that card is chosen.
+            val alive = taskId in aliveTaskIds || (task.isRunning && task.numActivities > 0)
+            out.add(
+                TaskCardItem(
+                    taskId = taskId,
+                    packageName = pkg,
+                    label = label,
+                    icon = icon,
+                    launchIntent = task.baseIntent?.let { Intent(it) },
+                    alive = alive,
+                ),
+            )
+            if (out.size >= maxCards) break
+        }
+
+        // Same choice as the existing previous-app action when that task is in the strip.
+        // Otherwise fall back to the most recent card from another app (or the newest card).
+        val newestFirstInitial = previousTaskId?.let { taskId ->
+            out.indexOfFirst { it.taskId == taskId }
+        }?.takeIf { it >= 0 }
+            ?: out.indexOfFirst { it.packageName != currentPkg }
+                .let { if (it >= 0) it else 0 }
+
+        // The system Recents overview lays tasks out oldest on the left and newest on the
+        // right (in landscape the current task is the right-most card). RecentTasks itself is
+        // newest-first, so reverse the display list to match the system's visual order.
+        val display = out.asReversed()
+        val initialIndex = if (display.isEmpty()) {
+            0
+        } else {
+            display.lastIndex - newestFirstInitial.coerceIn(0, display.lastIndex)
+        }
+        EdgeLog.i(
+            "TaskCards: 列表(旧→新)=" + display.joinToString(" | ") {
+                "${it.taskId}${if (it.alive) "" else "*"}:${it.label}"
+            } +
+                " 初始=$initialIndex",
+        )
+        return TaskListResult(display, initialIndex)
+    }
+
+    /**
+     * Prefer ActivityManager's recent-task list, whose order is the Recents order used by the
+     * system UI. If that read is denied, fall back to ActivityTaskManager running tasks.
+     */
+    private fun readSystemTasks(context: Context): List<TaskInfo> {
+        val recent = runCatching {
+            @Suppress("DEPRECATION")
+            (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)
+                ?.getRecentTasks(QUERY_LIMIT, 0)
+        }.onFailure {
+            EdgeLog.d("TaskCards: getRecentTasks failed (${it.javaClass.simpleName})")
+        }.getOrNull()
+        if (!recent.isNullOrEmpty()) return recent.filterNotNull()
+
+        return runCatching {
+            val atmClass = Class.forName("android.app.ActivityTaskManager")
+            val service = atmClass.getMethod("getService").invoke(null) ?: return emptyList()
+            val iface = Class.forName("android.app.IActivityTaskManager")
+            val method = iface.getMethod(
+                "getTasks",
+                INT_CLASS,
+                BOOL_CLASS,
+                BOOL_CLASS,
+                INT_CLASS,
+            )
+            val result = method.invoke(service, QUERY_LIMIT, false, false, -1)
+            (result as? List<*>)?.filterIsInstance<TaskInfo>().orEmpty()
+        }.onFailure {
+            EdgeLog.warn("TaskCards: 读取运行任务失败 (${it.javaClass.simpleName})")
+        }.getOrDefault(emptyList())
+    }
+
+    private fun packageOf(task: TaskInfo?): String? = task?.let {
+        it.topActivity?.packageName
+            ?: it.baseIntent?.component?.packageName
+            ?: it.baseIntent?.`package`
+    }
+
+    private fun loadIcon(pm: PackageManager, info: ApplicationInfo): Bitmap? = runCatching {
+        val drawable = pm.getApplicationIcon(info)
+        val bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
+        drawable.draw(canvas)
+        bitmap
+    }.getOrNull()
+
+    private fun loadThumbnail(context: Context, taskId: Int): Bitmap? {
+        val managerClass = findClass("android.window.TaskSnapshotManager", context.classLoader)
+            ?: return null
+        val manager = runCatching {
+            managerClass.getMethod("getInstance").invoke(null)
+        }.getOrNull() ?: return null
+        val resolution = runCatching {
+            managerClass.getMethod("convertRetrieveFlag", BOOL_CLASS).invoke(null, false) as? Int
+        }.getOrNull() ?: 1
+
+        var snapshot = runCatching {
+            managerClass.getMethod("getTaskSnapshot", INT_CLASS, INT_CLASS)
+                .invoke(manager, taskId, resolution)
+        }.getOrNull()
+        if (snapshot == null) {
+            snapshot = runCatching {
+                val lowResTake = runCatching {
+                    managerClass.getMethod(
+                        "takeTaskSnapshot", INT_CLASS, BOOL_CLASS, BOOL_CLASS,
+                    ).invoke(manager, taskId, false, true)
+                }.getOrNull()
+                lowResTake ?: managerClass.getMethod("takeTaskSnapshot", INT_CLASS, BOOL_CLASS)
+                    .invoke(manager, taskId, false)
+            }.getOrNull()
+        }
+        return snapshot?.let { snapshotToBitmap(context, it) }
+    }
+
+    private fun findClass(name: String, preferredLoader: ClassLoader?): Class<*>? {
+        if (preferredLoader != null) {
+            runCatching { Class.forName(name, false, preferredLoader) }.getOrNull()?.let { return it }
+        }
+        return runCatching { Class.forName(name) }.getOrNull()
+    }
+
+    /**
+     * SystemUI's ThumbnailData does the exact wrap/close dance the stock thumbnail loader uses.
+     * The direct wrapToBitmap fallback keeps the launcher host working if that class is absent.
+     */
+    private fun snapshotToBitmap(context: Context, snapshot: Any): Bitmap? {
+        val viaThumbnailData = runCatching {
+            val tdClass = findClass(
+                "com.android.systemui.shared.recents.model.ThumbnailData",
+                context.classLoader,
+            ) ?: return@runCatching null
+            val snapshotClass = Class.forName("android.window.TaskSnapshot")
+            val thumbnailData = tdClass.getMethod("fromSnapshot", snapshotClass)
+                .invoke(null, snapshot)
+            tdClass.getField("thumbnail").get(thumbnailData) as? Bitmap
+        }.getOrNull()
+        if (viaThumbnailData != null) return viaThumbnailData
+
+        return runCatching {
+            val wrapped = snapshot.javaClass.getMethod("wrapToBitmap").invoke(snapshot) as? Bitmap
+            val copy = wrapped?.let { src ->
+                Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888).also { out ->
+                    Canvas(out).drawBitmap(src, 0f, 0f, null)
+                }
+            }
+            runCatching { snapshot.javaClass.getMethod("closeBuffer").invoke(snapshot) }
+            copy
+        }.getOrNull()
+    }
+}
