@@ -111,36 +111,41 @@ class TaskCardSelection {
         return changed
     }
 
-    /** Visual cell (row from top, col from left) of a system-order index. */
-    private fun cellOf(itemIndex: Int): IntArray {
+    /**
+     * Visual cell (row from top, col from the left edge of this row) of a system-order index.
+     * A partial row uses compact columns 0 until rowCardCount(row); the overlay centers that
+     * row inside the screen. Full rows keep the original columns and therefore the same layout.
+     */
+    internal fun cellOf(itemIndex: Int): IntArray {
         val offsetFromNewest = count - 1 - itemIndex
         val row = rows - 1 - offsetFromNewest / cols
         val slot = offsetFromNewest % cols
-        val col = if (fromLeft) slot else cols - 1 - slot
+        val rowCount = rowCardCount(row)
+        val col = if (fromLeft) slot else rowCount - 1 - slot
         return intArrayOf(row, col)
+    }
+
+    /** Cards in this row from the top, after the bottom-up fill order. */
+    internal fun rowCardCount(row: Int): Int {
+        if (row !in 0 until rows) return 0
+        return (count - (rows - 1 - row) * cols).coerceIn(0, cols)
     }
 
     /** System-order index occupying (row, col), or -1 when that cell is empty/out of range. */
     private fun indexAt(row: Int, col: Int): Int {
         if (row !in 0 until rows) return -1
-        val range = occupiedCols(row)
-        if (col !in range) return -1
-        val slot = if (fromLeft) col else cols - 1 - col
+        val rowCount = rowCardCount(row)
+        if (rowCount <= 0 || col !in 0 until rowCount) return -1
+        val slot = if (fromLeft) col else rowCount - 1 - col
         val offsetFromNewest = (rows - 1 - row) * cols + slot
         val itemIndex = count - 1 - offsetFromNewest
         return if (itemIndex in 0 until count) itemIndex else -1
     }
 
-    /** Occupied columns of a row when the grid uses fixed rows and fills from the bottom up. */
+    /** Occupied visual columns (compact, from zero) of a row. */
     private fun occupiedCols(row: Int): IntRange {
-        val rowCount = (count - (rows - 1 - row) * cols).coerceIn(0, cols)
-        if (rowCount <= 0) return IntRange.EMPTY
-        if (rowCount >= cols) return 0 until cols
-        return if (fromLeft) {
-            0 until rowCount
-        } else {
-            (cols - rowCount) until cols
-        }
+        val rowCount = rowCardCount(row)
+        return if (rowCount <= 0) IntRange.EMPTY else 0 until rowCount
     }
 
     private fun horizontalTarget(direction: Int): Int {

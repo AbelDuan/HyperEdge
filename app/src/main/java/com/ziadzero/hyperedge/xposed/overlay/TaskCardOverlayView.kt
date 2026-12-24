@@ -32,10 +32,10 @@ import kotlin.math.min
  * thickness, icon blob size and label size; header stays on the long edge (top in landscape,
  * left in portrait, icon first and label along the edge). Only each task's thumbnail stays
  * upright for the current screen orientation. Only cards are drawn (no global title or hint);
- * every card is fully opaque and casts a subtle layered edge shadow. The newest card is anchored to the gesture's origin bottom corner: right-edge
- * gestures put it at the bottom-right and left-edge gestures mirror it to the bottom-left; older
- * tasks fill left/right and then upward. Thumbnail areas keep the current screen aspect and
- * center-crop without large letterbox bars.
+ * every card is fully opaque and casts a subtle layered edge shadow. Full rows fill completely;
+ * the partial row on top is centered horizontally and the occupied row block is centered
+ * vertically, so even one or a few tasks sit in the middle of the screen. Thumbnail areas keep
+ * the current screen aspect and center-crop without large letterbox bars.
  *
  * Sliding left/right selects a card in the same row and sliding up/down selects a card in the
  * same column of the adjacent row. The card for the previous app is selected on entry.
@@ -59,8 +59,6 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         val headerH: Float,
         val gapX: Float,
         val gapY: Float,
-        val left: Float,
-        val top: Float,
         val verticalHeader: Boolean,
     )
 
@@ -287,8 +285,6 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         baseCardW = baseCardW.coerceAtLeast(1f)
         val baseCardH = min(baseCardW / baseAspect + headerFor(baseCardW), baseCellH)
         val baseHeader = headerFor(baseCardW)
-        val baseGridW = baseCols * baseCardW + (baseCols - 1) * baseGapX
-        val baseGridH = baseRows * baseCardH + (baseRows - 1) * baseGapY
         if (landscape) {
             return GridSpec(
                 cols = baseCols,
@@ -298,8 +294,6 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
                 headerH = baseHeader,
                 gapX = baseGapX,
                 gapY = baseGapY,
-                left = (w - baseGridW) / 2f,
-                top = (h - baseGridH) / 2f,
                 verticalHeader = false,
             )
         }
@@ -311,8 +305,6 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         val gapY = baseGapX
         val cols = baseRows
         val rows = baseCols
-        val gridW = cols * cardW + (cols - 1) * gapX
-        val gridH = rows * cardH + (rows - 1) * gapY
         return GridSpec(
             cols = cols,
             rows = rows,
@@ -321,8 +313,6 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
             headerH = baseHeader,
             gapX = gapX,
             gapY = gapY,
-            left = (w - gridW) / 2f,
-            top = (h - gridH) / 2f,
             verticalHeader = true,
         )
     }
@@ -353,16 +343,25 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
             refreshSelectedTask()
         }
         val selectedIndex = selection.index
+        val activeRows = ((items.size + grid.cols - 1) / grid.cols).coerceAtLeast(1)
+        val blockHeight = activeRows * grid.cardH + (activeRows - 1) * grid.gapY
+        val blockTop = (h - blockHeight) / 2f
         // Non-selected cards first; the selected card is drawn last so its outline stays on top.
         val order = items.indices.sortedBy { if (it == selectedIndex) 1 else 0 }
         for (index in order) {
-            // Items are in system order (oldest -> newest). Fill from the bottom row upward and
-            // anchor the newest card at the bottom corner of the gesture's origin side.
-            val offsetFromNewest = items.lastIndex - index
-            val row = grid.rows - 1 - offsetFromNewest / grid.cols
-            val slot = offsetFromNewest % grid.cols
-            val col = if (fromLeftOrigin) slot else grid.cols - 1 - slot
-            drawCard(canvas, grid, items[index], col, row, selected = index == selectedIndex)
+            // Items are in system order (oldest -> newest). Bottom rows fill fully; the partial
+            // row on top is centered horizontally, and the whole occupied block is centered
+            // vertically, so a handful of tasks does not huddle in a bottom corner.
+            val cell = selection.cellOf(index)
+            val row = cell[0]
+            val col = cell[1]
+            val rowCount = selection.rowCardCount(row)
+            val rowWidth = rowCount * grid.cardW + (rowCount - 1) * grid.gapX
+            val rowLeft = (w - rowWidth) / 2f
+            val rowFromBottom = grid.rows - 1 - row
+            val top = blockTop + (activeRows - 1 - rowFromBottom) * (grid.cardH + grid.gapY)
+            val left = rowLeft + col * (grid.cardW + grid.gapX)
+            drawCard(canvas, grid, items[index], left, top, selected = index == selectedIndex)
         }
     }
 
@@ -370,12 +369,10 @@ internal class TaskCardOverlayView(context: Context) : View(context) {
         canvas: Canvas,
         grid: GridSpec,
         item: TaskCardItem,
-        col: Int,
-        row: Int,
+        left: Float,
+        top: Float,
         selected: Boolean,
     ) {
-        val left = grid.left + col * (grid.cardW + grid.gapX)
-        val top = grid.top + row * (grid.cardH + grid.gapY)
         val right = left + grid.cardW
         val bottom = top + grid.cardH
         val radius = max(6f * uiDensity, grid.cardW * 0.055f)

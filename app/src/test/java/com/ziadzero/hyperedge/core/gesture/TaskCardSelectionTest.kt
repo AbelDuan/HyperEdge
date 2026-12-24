@@ -38,8 +38,9 @@ class TaskCardSelectionTest {
     }
 
     @Test
-    fun partialTopRow_isAlignedToTheRightForRightOrigin() {
-        // 8 cards, 3 columns, 3 rows. Top row has 2 cards at columns 1 and 2.
+    fun partialTopRow_keepsRightOriginOrderWithinCompactRow() {
+        // 8 cards, 3 columns, 3 rows. The top row has 2 cards at compact columns 0 and 1 and is
+        // drawn centered by the overlay; right-origin still puts the newest top card on the right.
         val selection = TaskCardSelection()
         selection.configure(count = 8, cols = 3, initialIndex = 0, stepPx = 40f, fromLeft = false)
 
@@ -49,23 +50,23 @@ class TaskCardSelectionTest {
         assertEquals(1, selection.index)
         assertFalse(selection.moveBy(40f, 0f)) // top row col 2 is the end of the row
 
-        // Down from top row column 1 -> row 1 column 1 = index 3.
+        // Down from the left compact column (index 0) -> full row 1, column 0 = index 2.
         selection.configure(count = 8, cols = 3, initialIndex = 0, stepPx = 40f)
         assertTrue(selection.moveBy(0f, 40f))
-        assertEquals(3, selection.index)
+        assertEquals(2, selection.index)
 
-        // From top row right column (index 1), down = row 1 column 2 = index 4.
+        // From the right compact column (index 1), down -> full row 1, column 1 = index 3.
         selection.configure(count = 8, cols = 3, initialIndex = 1, stepPx = 40f)
         assertTrue(selection.moveBy(0f, 40f))
-        assertEquals(4, selection.index)
+        assertEquals(3, selection.index)
     }
 
     @Test
     fun verticalIntoShortTopRowClampsToItsOccupiedColumn() {
-        // 7 cards, 3 columns: top row has only index 0 at column 2 (right-origin).
+        // 7 cards, 3 columns: the top row has only index 0 at compact column 0.
         val selection = TaskCardSelection()
         selection.configure(count = 7, cols = 3, initialIndex = 1, stepPx = 30f, fromLeft = false)
-        // Row 1, column 0 (index 1). Up targets row 0 column 0 -> clamps to column 2 = index 0.
+        // Row 1, column 0 (index 1). Up targets the lone top-row card; the overlay centers it.
         assertTrue(selection.moveBy(0f, -30f))
         assertEquals(0, selection.index)
     }
@@ -137,6 +138,27 @@ class TaskCardSelectionTest {
     }
 
     @Test
+    fun partialRowsUseCompactColumnsSoTheOverlayCanCenterThem() {
+        val right = TaskCardSelection().apply {
+            configure(count = 5, cols = 4, initialIndex = 0, stepPx = 30f, fromLeft = false, rows = 3)
+        }
+        // Bottom row is full; the lone upper card starts at compact column 0 and opens centered.
+        assertEquals(listOf(1, 0), right.cellOf(0).toList())
+        assertEquals(listOf(2, 3), right.cellOf(4).toList())
+        assertEquals(4, right.rowCardCount(2))
+        assertEquals(1, right.rowCardCount(1))
+        assertEquals(0, right.rowCardCount(0))
+
+        val left = TaskCardSelection().apply {
+            configure(count = 8, cols = 3, initialIndex = 0, stepPx = 30f, fromLeft = true, rows = 3)
+        }
+        // Two-card top row occupies compact columns 0 and 1; left-origin keeps the newer card
+        // (index 1) leftmost and the older card (index 0) next to it.
+        assertEquals(listOf(0, 1), left.cellOf(0).toList())
+        assertEquals(listOf(0, 0), left.cellOf(1).toList())
+    }
+
+    @Test
     fun visibleLimitIsTheSameForBothOrientations() {
         assertEquals(12, TaskCardSelection.visibleLimit(2364, 1672))
         assertEquals(12, TaskCardSelection.visibleLimit(1672, 2364))
@@ -150,7 +172,7 @@ class TaskCardSelectionTest {
         assertEquals(3, selection.rows)
 
         assertTrue(selection.moveBy(0f, -30f))
-        assertEquals(0, selection.index) // bottom-right up to the right-most cell of row 1
+        assertEquals(0, selection.index) // bottom-right up to the lone card of row 1
         assertFalse(selection.moveBy(0f, -30f)) // row 0 is empty in a fixed 3-row grid
         assertEquals(0, selection.index)
     }

@@ -23,9 +23,9 @@ val ciKeyPass = System.getenv("RELEASE_KEY_PASSWORD")
 // The version name deliberately starts with the upstream release this fork is based on, so any
 // "is there a newer upstream?" check can compare plain version numbers instead of commit SHAs.
 val upstreamBase = providers.gradleProperty("upstreamBase").orElse("1.4.0").get()
-val forkBuild = providers.gradleProperty("forkBuild").orElse("235").get()
+val forkBuild = providers.gradleProperty("forkBuild").orElse("236").get()
 val appVersionName = providers.gradleProperty("versionName").orElse("$upstreamBase-fork.$forkBuild").get()
-val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 10400235
+val appVersionCode = providers.gradleProperty("versionCode").orNull?.toIntOrNull() ?: 10400236
 
 android {
     namespace = "com.ziadzero.hyperedge"
