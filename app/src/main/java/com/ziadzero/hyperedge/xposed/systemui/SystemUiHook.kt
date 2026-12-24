@@ -76,11 +76,12 @@ internal object SystemUiHook {
                             val appPkg = intent?.getStringExtra(EdgePrefs.EXTRA_APP_PACKAGE)
                             val anchorX = intent?.getFloatExtra(EdgePrefs.EXTRA_ANCHOR_X, -1f) ?: -1f
                             val anchorY = intent?.getFloatExtra(EdgePrefs.EXTRA_ANCHOR_Y, -1f) ?: -1f
+                            val displayId = intent?.getIntExtra(EdgePrefs.EXTRA_DISPLAY_ID, -1) ?: -1
                             if (Looper.myLooper() == Looper.getMainLooper()) {
-                                HyperActionExecutor.execute(appContext, action, appPkg, anchorX, anchorY)
+                                HyperActionExecutor.execute(appContext, action, appPkg, anchorX, anchorY, displayId)
                             } else {
                                 mainHandler.post {
-                                    HyperActionExecutor.execute(appContext, action, appPkg, anchorX, anchorY)
+                                    HyperActionExecutor.execute(appContext, action, appPkg, anchorX, anchorY, displayId)
                                 }
                             }
                         }

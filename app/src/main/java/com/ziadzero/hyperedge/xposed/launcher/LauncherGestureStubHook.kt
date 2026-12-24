@@ -455,6 +455,7 @@ internal object LauncherGestureStubHook {
             // originating side, not wherever the finger happened to lift.
             putExtra(EdgePrefs.EXTRA_ANCHOR_X, anchorX)
             putExtra(EdgePrefs.EXTRA_ANCHOR_Y, anchorY)
+            putExtra(EdgePrefs.EXTRA_DISPLAY_ID, stubView?.display?.displayId ?: -1)
         }
         appCtx.sendBroadcast(intent)
     }

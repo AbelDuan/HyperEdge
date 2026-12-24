@@ -139,7 +139,10 @@ internal object SystemUiGestureStubHost {
                 anchorY: Float,
             ) {
                 val ctx = appContextRef ?: anchorView?.context?.applicationContext ?: anchorView?.context ?: return
-                HyperActionExecutor.execute(ctx, action, appPackage, anchorX, anchorY)
+                val displayId = anchorView?.display?.displayId
+                    ?: runCatching { ctx.display?.displayId }.getOrNull()
+                    ?: android.view.Display.DEFAULT_DISPLAY
+                HyperActionExecutor.execute(ctx, action, appPackage, anchorX, anchorY, displayId)
             }
 
             override fun onHapticReady(anchorView: View?) {

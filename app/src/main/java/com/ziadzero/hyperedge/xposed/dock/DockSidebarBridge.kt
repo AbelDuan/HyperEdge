@@ -51,8 +51,7 @@ internal object DockSidebarBridge {
      */
     private val EXPAND_METHOD_NAMES = listOf("q7", "x7")
     private val IS_SHOWN_METHOD_NAMES = listOf("C1", "E1")
-    private const val PREPARE_DELAY_MS = 260L
-    private const val VERIFY_DELAY_MS = 520L
+    private const val VERIFY_DELAY_MS = 600L
     private const val MAX_EXPAND_ATTEMPTS = 2
 
     // Anchor bar geometry measured from the stock launcher call at density 3.28.
@@ -155,16 +154,31 @@ internal object DockSidebarBridge {
             EdgeLog.e("DockSidebarBridge: ${OVERLAY_BINDER_TYPE} field not found on ${service.javaClass.name}")
             return
         }
+        // The wrapper and its app list live on across opens. Re-running prepare/show while the
+        // panel is already on screen rebuilds that state and makes the next open wait for the
+        // list again, so leave an open panel untouched.
+        val alreadyShown = runCatching { Reflex.callNoArgBoolean(binder, IS_SHOWN_METHOD_NAMES) }.getOrNull()
+        if (alreadyShown == true) {
+            EdgeLog.i("Sidebar already on screen; keep the existing panel")
+            return
+        }
         val bounds = anchorBounds(service)
-        val prepared = runCatching { Reflex.callNoArgBoolean(binder, listOf(PREPARE_METHOD)) }.getOrNull()
+        val prepared = runCatching { Reflex.callNoArgBoolean(binder, listOf(PREPARE_METHOD)) }
+            .getOrElse {
+                EdgeLog.e("DockSidebarBridge: prepare failed", it)
+                return
+            }
         EdgeLog.i("Sidebar prepare canShow=$prepared bounds=${bounds.contentToString()}")
-        mainHandler.postDelayed({ expand(binder, bounds, 1) }, PREPARE_DELAY_MS)
+        if (!prepared) return
+        // K() posts the wrapper preparation on the main handler. Posting immediately queues the
+        // expand behind it instead of adding a blind 260ms sleep before every open.
+        mainHandler.post { expand(binder, bounds, 1) }
     }
 
     /**
      * Expands the panel exactly like the stock gesture, then verifies through
-     * `isNewDockShowing()`; a cold process swallows the first expand (the wrapper is still being
-     * built), so it is retried once.
+     * `isNewDockShowing()`. The wrapper is already prepared (K() runs first on this looper), so
+     * the retry only covers a transition that has not become visible within [VERIFY_DELAY_MS].
      */
     private fun expand(binder: Any, bounds: IntArray, attempt: Int) {
         val radius = (ANCHOR_RADIUS_DP * densityOf(serviceRef?.get())).toInt().coerceAtLeast(1)

@@ -16,6 +16,7 @@ object EdgePrefs {
     const val EXTRA_APP_PACKAGE = "app_package"
     const val EXTRA_ANCHOR_X = "anchor_x"
     const val EXTRA_ANCHOR_Y = "anchor_y"
+    const val EXTRA_DISPLAY_ID = "display_id"
 }
 
 data class HandleConfig(

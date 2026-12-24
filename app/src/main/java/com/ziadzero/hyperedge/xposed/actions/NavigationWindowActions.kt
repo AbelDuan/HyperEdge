@@ -41,8 +41,8 @@ internal object NavigationWindowActions {
         state["sysui.sosc"]?.let { soscSplitRef = WeakReference(it) }
     }
 
-    fun performHome(context: Context) {
-        if (injectKey(context, KeyEvent.KEYCODE_HOME)) return
+    fun performHome(context: Context, displayId: Int = INVALID_DISPLAY_ID) {
+        if (injectKey(context, KeyEvent.KEYCODE_HOME, displayId)) return
         val homeIntent = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_HOME)
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
@@ -50,11 +50,11 @@ internal object NavigationWindowActions {
         context.startActivity(homeIntent)
     }
 
-    fun performRecents(context: Context, commandQueue: Any?) {
+    fun performRecents(context: Context, commandQueue: Any?, displayId: Int = INVALID_DISPLAY_ID) {
         if (commandQueue != null && runCatching { Reflect.callMethod(commandQueue, "toggleRecentApps") }.isSuccess) {
             return
         }
-        injectKey(context, KeyEvent.KEYCODE_APP_SWITCH)
+        injectKey(context, KeyEvent.KEYCODE_APP_SWITCH, displayId)
     }
 
     @Suppress("DEPRECATION")
@@ -119,23 +119,41 @@ internal object NavigationWindowActions {
         runCatching { Reflect.callMethod(sosc, "splitPrimaryTask", 0, 0) }
     }
 
-    fun injectKey(context: Context, keyCode: Int): Boolean {
+    /**
+     * Mirrors `com.android.systemui.navigationbar.gestural.EdgeBackGestureHandler.sendEvent`:
+     * a synthetic BACK/HOME key must carry the display it was triggered on. Without that the
+     * dispatcher resolves the key against its default display, so on a foldable the gesture
+     * vibrates but the focused app on the other panel never receives the key.
+     */
+    fun injectKey(context: Context, keyCode: Int, displayId: Int = INVALID_DISPLAY_ID): Boolean {
         val im = context.getSystemService(InputManager::class.java) ?: return false
+        val resolvedDisplayId = if (displayId >= 0) {
+            displayId
+        } else {
+            runCatching { context.display?.displayId }.getOrNull() ?: android.view.Display.DEFAULT_DISPLAY
+        }
         val now = SystemClock.uptimeMillis()
-        val down = KeyEvent(
-            now, now, KeyEvent.ACTION_DOWN, keyCode, 0, 0,
-            KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-            KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD,
-        )
-        val up = KeyEvent(
-            now, now, KeyEvent.ACTION_UP, keyCode, 0, 0,
-            KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-            KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD,
-        )
-        return runCatching {
+        val down = makeInjectedKey(now, KeyEvent.ACTION_DOWN, keyCode, resolvedDisplayId)
+        val up = makeInjectedKey(now, KeyEvent.ACTION_UP, keyCode, resolvedDisplayId)
+        val ok = runCatching {
             val okDown = Reflect.callMethod(im, "injectInputEvent", down, 0) as Boolean
             val okUp = Reflect.callMethod(im, "injectInputEvent", up, 0) as Boolean
             okDown && okUp
         }.getOrDefault(false)
+        EdgeLog.i("injectKey code=$keyCode display=$resolvedDisplayId ok=$ok")
+        return ok
     }
+
+    private fun makeInjectedKey(now: Long, action: Int, keyCode: Int, displayId: Int): KeyEvent {
+        val event = KeyEvent(
+            now, now, action, keyCode, 0, 0,
+            KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
+            KeyEvent.FLAG_FROM_SYSTEM or KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+            InputDevice.SOURCE_KEYBOARD,
+        )
+        Reflect.callMethod(event, "setDisplayId", displayId)
+        return event
+    }
+
+    private const val INVALID_DISPLAY_ID = -1
 }

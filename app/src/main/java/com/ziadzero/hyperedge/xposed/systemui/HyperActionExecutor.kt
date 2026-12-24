@@ -54,18 +54,19 @@ internal object HyperActionExecutor {
         appPackage: String? = null,
         anchorX: Float? = null,
         anchorY: Float? = null,
+        displayId: Int = -1,
     ) {
         if (action == EdgeAction.NONE) return
         EdgeLog.i("ActionExecutor: action=${action.id} pkg=${appPackage ?: "-"}")
         EdgeLog.safeRun("Execute.${action.id}") {
             when (action) {
                 EdgeAction.NONE -> Unit
-                EdgeAction.BACK -> NavigationWindowActions.injectKey(context, KeyEvent.KEYCODE_BACK)
+                EdgeAction.BACK -> NavigationWindowActions.injectKey(context, KeyEvent.KEYCODE_BACK, displayId)
                 EdgeAction.HOME -> PanelController.runAfterCollapse(mainHandler) {
-                    NavigationWindowActions.performHome(context)
+                    NavigationWindowActions.performHome(context, displayId)
                 }
                 EdgeAction.RECENTS -> PanelController.runAfterCollapse(mainHandler) {
-                    NavigationWindowActions.performRecents(context, PanelController.commandQueue())
+                    NavigationWindowActions.performRecents(context, PanelController.commandQueue(), displayId)
                 }
                 EdgeAction.PREVIOUS_APP -> PanelController.runAfterCollapse(mainHandler) {
                     NavigationWindowActions.performPreviousApp(context, PanelController.commandQueue())
