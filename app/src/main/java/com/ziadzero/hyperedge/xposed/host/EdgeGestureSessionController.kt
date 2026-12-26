@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -26,6 +27,7 @@ import com.ziadzero.hyperedge.xposed.overlay.TaskCardOverlayView
 import com.ziadzero.hyperedge.xposed.tasks.TaskCardItem
 import com.ziadzero.hyperedge.xposed.tasks.TaskCardsListener
 import com.ziadzero.hyperedge.xposed.tasks.TaskCardsLoader
+import com.ziadzero.hyperedge.xposed.tasks.TaskSwitchIme
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -89,6 +91,7 @@ internal class EdgeGestureSessionController(
     private var taskHoldIdleTimeoutMs = 2000L
     private var taskCardIdleTimeoutMs = 2000L
     private var taskCardIdleRunnable: Runnable? = null
+    @Volatile private var taskCardDisplayId = Display.DEFAULT_DISPLAY
     private var taskCardsPreloaded = false
     private var suppressStreamUntilUp = false
     private var lastStreamRawX = 0f
@@ -556,6 +559,7 @@ internal class EdgeGestureSessionController(
         })
         callbacks.runOnOverlayThread {
             indicatorView?.dismiss()
+            taskCardDisplayId = taskCardOverlayView?.display?.displayId ?: Display.DEFAULT_DISPLAY
             taskCardOverlayView?.begin(sensitivity, density, streamFromLeft) {
                 onTaskCardSelectionChanged(generation)
             }
@@ -665,9 +669,11 @@ internal class EdgeGestureSessionController(
         if (selectedTask != null && context != null) {
             EdgeLog.i("TaskCards: 松手切换到 task=${selectedTask.taskId} (alive=${selectedTask.alive})")
             activateSelectedTask(context, selectedTask)
+            TaskSwitchIme.scheduleAfterTaskSwitch(context, taskCardDisplayId)
         } else if (context != null) {
             EdgeLog.i("TaskCards: 尚未选中任务，回退上一个应用")
             NavigationWindowActions.performPreviousApp(context, null)
+            TaskSwitchIme.scheduleAfterTaskSwitch(context, taskCardDisplayId)
         }
         return true
     }

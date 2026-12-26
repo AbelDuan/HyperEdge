@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.ziadzero.hyperedge.core.gesture.RecentTaskFilter
 import com.ziadzero.hyperedge.xposed.EdgeLog
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -29,6 +30,8 @@ internal data class TaskCardItem(
     val launchIntent: Intent? = null,
     /** False for a persisted recents row whose task currently has no live activities. */
     val alive: Boolean = true,
+    /** True for the task currently visible on screen (its cached snapshot is stale). */
+    val foreground: Boolean = false,
 )
 
 internal interface TaskCardsListener {
@@ -67,11 +70,7 @@ internal object TaskCardsLoader {
             priority = Thread.NORM_PRIORITY - 1
         }
     }
-    private val blockedPackages = setOf(
-        "com.android.systemui",
-        "com.miui.home",
-        "com.mi.android.globallauncher",
-    )
+    private val blockedPackages = RecentTaskFilter.blockedPackages
 
     private data class TaskListResult(
         val items: List<TaskCardItem>,
@@ -244,7 +243,9 @@ internal object TaskCardsLoader {
         for (item in items) {
             thumbnailExecutor.execute {
                 try {
-                    val bitmap = runCatching { loadThumbnail(context, item.taskId) }
+                    val bitmap = runCatching {
+                        loadThumbnail(context, item.taskId, item.foreground)
+                    }
                         .getOrNull()
                         ?.let { raw -> runCatching { scaleThumbnail(raw) }.getOrNull() }
                         ?: return@execute
@@ -359,11 +360,31 @@ internal object TaskCardsLoader {
         }
         val out = ArrayList<TaskCardItem>()
         val seenTaskIds = HashSet<Int>()
+        val foregroundTaskId = running.firstOrNull()?.taskId
         for (task in raw) {
             val taskId = task.taskId
             if (taskId <= 0 || !seenTaskIds.add(taskId)) continue
             val pkg = packageOf(task) ?: continue
-            if (pkg in blockedPackages) continue
+            val baseIntent = task.baseIntent
+            val topComponent = task.topActivity
+            val baseComponent = baseIntent?.component ?: task.baseActivity
+            if (RecentTaskFilter.isHidden(
+                    packageName = pkg,
+                    baseFlags = baseIntent?.flags ?: 0,
+                    baseAction = baseIntent?.action,
+                    baseCategories = baseIntent?.categories,
+                    topPackage = topComponent?.packageName,
+                    topClass = topComponent?.className,
+                    baseComponentPackage = baseComponent?.packageName,
+                    baseComponentClass = baseComponent?.className,
+                )
+            ) {
+                EdgeLog.d(
+                    "TaskCards: 跳过系统最近任务不显示的任务 $pkg/" +
+                        (topComponent?.className ?: baseComponent?.className ?: "-"),
+                )
+                continue
+            }
 
             val appInfo = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull()
             val label = appInfo?.let {
@@ -385,6 +406,7 @@ internal object TaskCardsLoader {
                     icon = icon,
                     launchIntent = task.baseIntent?.let { Intent(it) },
                     alive = alive,
+                    foreground = taskId == foregroundTaskId,
                 ),
             )
             if (out.size >= maxCards) break
@@ -441,7 +463,9 @@ internal object TaskCardsLoader {
                 BOOL_CLASS,
                 INT_CLASS,
             )
-            val result = method.invoke(service, QUERY_LIMIT, false, false, -1)
+            // filterOnlyVisibleRecents=true: use the same visibility filter as system Recents
+            // instead of every root task (which would include the home/search overlay tasks).
+            val result = method.invoke(service, QUERY_LIMIT, true, false, -1)
             (result as? List<*>)?.filterIsInstance<TaskInfo>().orEmpty()
         }.onFailure {
             EdgeLog.warn("TaskCards: 读取运行任务失败 (${it.javaClass.simpleName})")
@@ -463,7 +487,14 @@ internal object TaskCardsLoader {
         bitmap
     }.getOrNull()
 
-    private fun loadThumbnail(context: Context, taskId: Int): Bitmap? {
+    /**
+     * Uses the system's own snapshot service (the same source the system Recents overview
+     * draws). Background tasks return the system's cached snapshot. The foreground task's
+     * cached snapshot is only recorded when the task leaves the foreground, so it can be
+     * arbitrarily stale; for that task ask the service to take a fresh snapshot and update
+     * its cache (`takeTaskSnapshot` only succeeds for visible tasks).
+     */
+    private fun loadThumbnail(context: Context, taskId: Int, preferFresh: Boolean): Bitmap? {
         val managerClass = findClass("android.window.TaskSnapshotManager", context.classLoader)
             ?: return null
         val manager = runCatching {
@@ -473,20 +504,25 @@ internal object TaskCardsLoader {
             managerClass.getMethod("convertRetrieveFlag", BOOL_CLASS).invoke(null, false) as? Int
         }.getOrNull() ?: 1
 
-        var snapshot = runCatching {
+        fun cachedSnapshot(): Any? = runCatching {
             managerClass.getMethod("getTaskSnapshot", INT_CLASS, INT_CLASS)
                 .invoke(manager, taskId, resolution)
         }.getOrNull()
+
+        fun takeSnapshot(updateCache: Boolean, lowResolution: Boolean): Any? = runCatching {
+            managerClass.getMethod(
+                "takeTaskSnapshot", INT_CLASS, BOOL_CLASS, BOOL_CLASS,
+            ).invoke(manager, taskId, updateCache, lowResolution)
+        }.getOrNull()
+
+        var snapshot: Any? = null
+        if (preferFresh) {
+            snapshot = takeSnapshot(updateCache = true, lowResolution = true)
+        }
+        if (snapshot == null) snapshot = cachedSnapshot()
         if (snapshot == null) {
-            snapshot = runCatching {
-                val lowResTake = runCatching {
-                    managerClass.getMethod(
-                        "takeTaskSnapshot", INT_CLASS, BOOL_CLASS, BOOL_CLASS,
-                    ).invoke(manager, taskId, false, true)
-                }.getOrNull()
-                lowResTake ?: managerClass.getMethod("takeTaskSnapshot", INT_CLASS, BOOL_CLASS)
-                    .invoke(manager, taskId, false)
-            }.getOrNull()
+            snapshot = takeSnapshot(updateCache = false, lowResolution = true)
+                ?: takeSnapshot(updateCache = false, lowResolution = false)
         }
         return snapshot?.let { snapshotToBitmap(context, it) }
     }

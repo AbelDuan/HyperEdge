@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.4.0-fork.239
+
+### 多任务卡片与系统最近任务的显示逻辑对齐
+- 任务列表更贴近系统最近任务：优先使用 `ActivityManager.getRecentTasks` 的系统过滤结果；回退到
+  `IActivityTaskManager.getTasks` 时改为 `filterOnlyVisibleRecents=true`，不再把整表 root task
+  当最近任务。
+- 与系统 Recents 一致地排除：`FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS` 任务、桌面/Launcher 任务以及
+  系统界面任务。
+- 隐藏系统「搜索」任务：`com.android.quicksearchbox`（全局搜索透明页）与 `SearchActivityTransparent`
+  不再出现在快捷切换卡片里；系统最近任务没有搜索入口，切换过去也没有意义。
+
+### 快捷多任务缩略图实时更新
+- 缩略图统一读取系统 `TaskSnapshotManager`（系统最近任务同一来源）：
+  - 当前前台任务的缓存缩略图只在它离开前台时才会生成，所以长时间停留在同一应用时卡片
+    缩略图一直不更新。现在对前台任务先调用 `takeTaskSnapshot(taskId, updateCache=true, lowResolution=true)`
+    让系统实时抓取并刷新系统自己的快照缓存；不可见任务再读取系统缓存快照。
+  - 后台任务直接使用 `getTaskSnapshot` 返回的系统缓存缩略图；仅在系统没有缓存时才回退到
+    `takeTaskSnapshot(updateCache=false)`。
+- 结果：每次呼出卡片时前台应用缩略图是刚抓取的最新画面，其余任务使用系统离开前台时保存的
+  快照，不再长期停在旧画面。
+
+### 多任务切换后收起遗留输入法
+- 卡片松手切换任务后，短暂等待窗口焦点稳定，再读取输入法服务状态：若输入法仍显示而新的前台
+  窗口没有编辑器焦点（`curEditorInfo.inputType == 0`），通过 `IStatusBarService.hideCurrentInputMethodForBubbles`
+  （与气泡相同的系统入口）按手势所在屏幕收起输入法。
+- 新前台窗口本身处于输入法焦点时保持输入法不动；切换两次的判定会在约 0.3s / 0.65s 各做一次，
+  避免过渡动画期间读到旧窗口状态。
+
 ## v1.4.0-fork.237
 
 ### 返回手势与系统展开一致
