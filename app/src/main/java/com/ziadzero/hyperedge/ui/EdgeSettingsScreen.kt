@@ -857,7 +857,7 @@ private fun MainSettingsContent(
                         subtitle = stringResource(R.string.toggle_long_swipe_hold_auto_sub),
                         checked = config.longSwipeHoldAutoFire,
                         enabled = config.masterEnabled,
-                        onCheckedChange = { onConfigChange(config.copy(longSwipeHoldAutoFire = on)) },
+                        onCheckedChange = { on -> onConfigChange(config.copy(longSwipeHoldAutoFire = on)) },
                     )
                 }
                 AnimatedVisibility(
