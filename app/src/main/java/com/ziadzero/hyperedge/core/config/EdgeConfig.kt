@@ -37,6 +37,12 @@ data class HandleConfig(
     val longStraightAppPackage: String? = null,
     val longDiagonalUpAppPackage: String? = null,
     val longDiagonalDownAppPackage: String? = null,
+    val holdStraightAction: EdgeAction = EdgeAction.NONE,
+    val holdDiagonalUpAction: EdgeAction = EdgeAction.NONE,
+    val holdDiagonalDownAction: EdgeAction = EdgeAction.NONE,
+    val holdStraightAppPackage: String? = null,
+    val holdDiagonalUpAppPackage: String? = null,
+    val holdDiagonalDownAppPackage: String? = null,
 ) {
     fun actionFor(
         direction: GestureDirection,
@@ -52,10 +58,17 @@ data class HandleConfig(
             GestureDirection.DIAGONAL_UP -> longDiagonalUpAction
             GestureDirection.DIAGONAL_DOWN -> longDiagonalDownAction
         }
+        SwipeLength.HOLD -> when (direction) {
+            GestureDirection.STRAIGHT -> holdStraightAction
+            GestureDirection.DIAGONAL_UP -> holdDiagonalUpAction
+            GestureDirection.DIAGONAL_DOWN -> holdDiagonalDownAction
+        }
     }
 
+    /** The long zone exists when either the immediate long slot or the hold slot has an action. */
     fun hasLongActionFor(direction: GestureDirection): Boolean =
-        actionFor(direction, SwipeLength.LONG) != EdgeAction.NONE
+        actionFor(direction, SwipeLength.LONG) != EdgeAction.NONE ||
+            actionFor(direction, SwipeLength.HOLD) != EdgeAction.NONE
 
     fun appPackageFor(
         direction: GestureDirection,
@@ -71,6 +84,11 @@ data class HandleConfig(
                 GestureDirection.STRAIGHT -> longStraightAppPackage
                 GestureDirection.DIAGONAL_UP -> longDiagonalUpAppPackage
                 GestureDirection.DIAGONAL_DOWN -> longDiagonalDownAppPackage
+            }
+            SwipeLength.HOLD -> when (direction) {
+                GestureDirection.STRAIGHT -> holdStraightAppPackage
+                GestureDirection.DIAGONAL_UP -> holdDiagonalUpAppPackage
+                GestureDirection.DIAGONAL_DOWN -> holdDiagonalDownAppPackage
             }
         }
         return raw?.takeIf { actionFor(direction, length) == EdgeAction.LAUNCH_APP && it.isNotBlank() }
@@ -93,6 +111,11 @@ data class HandleConfig(
                 GestureDirection.STRAIGHT -> copy(longStraightAction = action, longStraightAppPackage = cleanPkg)
                 GestureDirection.DIAGONAL_UP -> copy(longDiagonalUpAction = action, longDiagonalUpAppPackage = cleanPkg)
                 GestureDirection.DIAGONAL_DOWN -> copy(longDiagonalDownAction = action, longDiagonalDownAppPackage = cleanPkg)
+            }
+            SwipeLength.HOLD -> when (direction) {
+                GestureDirection.STRAIGHT -> copy(holdStraightAction = action, holdStraightAppPackage = cleanPkg)
+                GestureDirection.DIAGONAL_UP -> copy(holdDiagonalUpAction = action, holdDiagonalUpAppPackage = cleanPkg)
+                GestureDirection.DIAGONAL_DOWN -> copy(holdDiagonalDownAction = action, holdDiagonalDownAppPackage = cleanPkg)
             }
         }
     }
@@ -132,6 +155,9 @@ data class HandleConfig(
         longStraightAppPackage = cleanPackageFor(longStraightAction, longStraightAppPackage),
         longDiagonalUpAppPackage = cleanPackageFor(longDiagonalUpAction, longDiagonalUpAppPackage),
         longDiagonalDownAppPackage = cleanPackageFor(longDiagonalDownAction, longDiagonalDownAppPackage),
+        holdStraightAppPackage = cleanPackageFor(holdStraightAction, holdStraightAppPackage),
+        holdDiagonalUpAppPackage = cleanPackageFor(holdDiagonalUpAction, holdDiagonalUpAppPackage),
+        holdDiagonalDownAppPackage = cleanPackageFor(holdDiagonalDownAction, holdDiagonalDownAppPackage),
     )
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
@@ -152,6 +178,12 @@ data class HandleConfig(
         putAppPackageIfSet("longStraightAppPackage", longStraightAction, longStraightAppPackage)
         putAppPackageIfSet("longDiagonalUpAppPackage", longDiagonalUpAction, longDiagonalUpAppPackage)
         putAppPackageIfSet("longDiagonalDownAppPackage", longDiagonalDownAction, longDiagonalDownAppPackage)
+        put("holdStraightAction", holdStraightAction.id)
+        put("holdDiagonalUpAction", holdDiagonalUpAction.id)
+        put("holdDiagonalDownAction", holdDiagonalDownAction.id)
+        putAppPackageIfSet("holdStraightAppPackage", holdStraightAction, holdStraightAppPackage)
+        putAppPackageIfSet("holdDiagonalUpAppPackage", holdDiagonalUpAction, holdDiagonalUpAppPackage)
+        putAppPackageIfSet("holdDiagonalDownAppPackage", holdDiagonalDownAction, holdDiagonalDownAppPackage)
     }
 
     private fun cleanPackageFor(action: EdgeAction, pkg: String?): String? =
@@ -204,7 +236,32 @@ data class HandleConfig(
                 longStraightAppPackage = obj.optString("longStraightAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.longStraightAppPackage,
                 longDiagonalUpAppPackage = obj.optString("longDiagonalUpAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.longDiagonalUpAppPackage,
                 longDiagonalDownAppPackage = obj.optString("longDiagonalDownAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.longDiagonalDownAppPackage,
-            ).sanitized()
+                holdStraightAction = EdgeAction.fromId(obj.optString("holdStraightAction", fallback.holdStraightAction.id)),
+                holdDiagonalUpAction = EdgeAction.fromId(obj.optString("holdDiagonalUpAction", fallback.holdDiagonalUpAction.id)),
+                holdDiagonalDownAction = EdgeAction.fromId(obj.optString("holdDiagonalDownAction", fallback.holdDiagonalDownAction.id)),
+                holdStraightAppPackage = obj.optString("holdStraightAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.holdStraightAppPackage,
+                holdDiagonalUpAppPackage = obj.optString("holdDiagonalUpAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.holdDiagonalUpAppPackage,
+                holdDiagonalDownAppPackage = obj.optString("holdDiagonalDownAppPackage", "").takeIf { it.isNotBlank() } ?: fallback.holdDiagonalDownAppPackage,
+            ).sanitized().let { h ->
+                // Migration from the 2-tier model: a long-swipe TASK_SWITCH used to open the
+                // task card strip on hold. Keep that behaviour by putting TASK_LIST in the new
+                // hold slot when the config predates the hold fields.
+                fun migrate(direction: GestureDirection, hasHoldKey: Boolean, holdSlot: EdgeAction): EdgeAction =
+                    if (!hasHoldKey && h.actionFor(direction, SwipeLength.LONG) == EdgeAction.TASK_SWITCH &&
+                        holdSlot == EdgeAction.NONE
+                    ) EdgeAction.TASK_LIST else holdSlot
+                h.copy(
+                    holdStraightAction = migrate(
+                        GestureDirection.STRAIGHT, obj.has("holdStraightAction"), h.holdStraightAction,
+                    ),
+                    holdDiagonalUpAction = migrate(
+                        GestureDirection.DIAGONAL_UP, obj.has("holdDiagonalUpAction"), h.holdDiagonalUpAction,
+                    ),
+                    holdDiagonalDownAction = migrate(
+                        GestureDirection.DIAGONAL_DOWN, obj.has("holdDiagonalDownAction"), h.holdDiagonalDownAction,
+                    ),
+                )
+            }
         }
     }
 }

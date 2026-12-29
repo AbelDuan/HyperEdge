@@ -375,10 +375,19 @@ internal class EdgeGestureSessionController(
                 cancelHoldRedirect()
                 maybePreloadTaskCards(result.side, result.direction, config)
                 val anchor = activeAnchorView
-                // A tap means "releasing now fires this". Short arms at once; every long action
-                // (including multi-task) taps once when the hold delay elapses, from
-                // tapLongHoldReady, not when the finger crosses into the long zone.
-                if (result.justArmed && config.hapticEnabled && !hapticFiredInStream) {
+                // Three tiers, each taps when it becomes releasable:
+                //  - short: justArmed;
+                //  - long (immediate long slot): justEnteredLong;
+                //  - long hold: when the hold delay elapses (tapLongHoldReady).
+                val longActionNow = config.handleFor(result.side)
+                    .actionFor(result.direction, SwipeLength.LONG)
+                if (result.justEnteredLong && longActionNow != EdgeAction.NONE &&
+                    config.hapticEnabled && !longHapticFiredInStream
+                ) {
+                    longHapticFiredInStream = true
+                    hapticFiredInStream = true
+                    callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
+                } else if (result.justArmed && config.hapticEnabled && !hapticFiredInStream) {
                     hapticFiredInStream = true
                     callbacks.runOnOverlayThread { callbacks.onHapticReady(anchor) }
                 }
@@ -467,17 +476,31 @@ internal class EdgeGestureSessionController(
                 callbacks.onRedirect(toRedirect)
             }
         } else if (result is GestureEvent.Commit) {
-            // A long action with a hold delay only fires after the finger rested long enough
-            // (the pending timer already committed it); releasing early drops it instead of
-            // accidentally triggering the action. TASK_SWITCH has its own hold-to-open flow.
-            val waitsForHold = config.longSwipeEnabled && config.longSwipeHoldDelayMs > 0 &&
+            // Three tiers: short and long commit immediately; a held long swipe commits the HOLD
+            // slot when it holds an action (the hold delay already tapped and made it ready),
+            // otherwise it falls back to the immediate long slot. Multi-task list opens its card
+            // strip on hold and finishes through finishTaskCardMode, never here.
+            val handle = config.handleFor(result.side)
+            val holdAction = if (config.longSwipeEnabled && longHoldReady &&
                 result.swipeLength == SwipeLength.LONG
-            if (!waitsForHold || longHoldReady) {
+            ) {
+                handle.actionFor(result.direction, SwipeLength.HOLD)
+            } else {
+                EdgeAction.NONE
+            }
+            val usingHold = holdAction != EdgeAction.NONE
+            val action = if (usingHold) holdAction else result.action
+            val appPackage = if (usingHold) {
+                handle.appPackageFor(result.direction, SwipeLength.HOLD)
+            } else {
+                result.appPackage
+            }
+            if (action != EdgeAction.NONE) {
                 if (config.hapticEnabled && !alreadyFiredHaptic) {
                     callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
                 }
                 callbacks.onCommit(
-                    result.action, result.appPackage, anchor, result.anchorX, result.anchorY,
+                    action, appPackage, anchor, result.anchorX, result.anchorY,
                 )
             }
         }
@@ -507,7 +530,8 @@ internal class EdgeGestureSessionController(
      * [LONG_HOLD_MOVE_SLOP_DP] for [EdgeConfig.longSwipeHoldDelayMs] milliseconds before the
      * long action becomes releasable. At that moment the module taps once (haptic = "release
      * now fires this"); releasing before the tap does nothing. Moving past the slop resets both
-     * the timer and the ready state. TASK_SWITCH keeps its own hold-to-open-card flow.
+     * the timer and the ready state. The HOLD slot runs on the same long distance/angle and
+     * only adds this hold; TASK_LIST uses it to open the recent-task card strip.
      */
     private fun updateLongHoldCandidate(
         result: GestureEvent.Update,
@@ -517,14 +541,18 @@ internal class EdgeGestureSessionController(
         config: EdgeConfig,
     ) {
         val delayMs = config.longSwipeHoldDelayMs
-        val isLongAction = config.longSwipeEnabled && result.swipeLength == SwipeLength.LONG &&
-            result.action != EdgeAction.NONE
-        if (!isLongAction) {
+        val handle = config.handleFor(result.side)
+        val holdAction = handle.actionFor(result.direction, SwipeLength.HOLD)
+        val longAction = handle.actionFor(result.direction, SwipeLength.LONG)
+        val inLongZone = config.longSwipeEnabled && result.swipeLength == SwipeLength.LONG &&
+            (longAction != EdgeAction.NONE || holdAction != EdgeAction.NONE)
+        if (!inLongZone || holdAction == EdgeAction.NONE) {
             cancelLongHold()
             longHoldReady = false
             longHoldAction = EdgeAction.NONE
             return
         }
+        val holdPackage = handle.appPackageFor(result.direction, SwipeLength.HOLD)
         // Hold settings shared by every long action: multi-task opens its card strip on the same
         // tap that makes other long actions releasable.
         taskHoldSensitivity = config.taskSwitchSensitivityPercent
@@ -535,56 +563,56 @@ internal class EdgeGestureSessionController(
             cancelLongHold()
             if (!longHoldReady) {
                 longHoldReady = true
-                longHoldAction = result.action
-                longHoldPackage = result.appPackage
+                longHoldAction = holdAction
+                longHoldPackage = holdPackage
                 tapLongHoldReady(config.hapticEnabled)
-                if (result.action == EdgeAction.TASK_SWITCH) enterTaskCardMode()
+                if (holdAction == EdgeAction.TASK_LIST) enterTaskCardMode()
             }
             return
         }
         val slop = LONG_HOLD_MOVE_SLOP_DP * density
         val dx = rawX - longHoldAnchorX
         val dy = rawY - longHoldAnchorY
-        val moved = dx * dx + dy * dy > slop * slop || longHoldAction != result.action
+        val moved = dx * dx + dy * dy > slop * slop || longHoldAction != holdAction
         val existing = longHoldRunnable
         if (existing != null) {
             if (moved) {
                 callbacks.removeStreamCallbacks(existing)
                 longHoldRunnable = null
                 longHoldReady = false
-                scheduleLongHold(rawX, rawY, delayMs, result, config.hapticEnabled)
+                scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled)
             }
             return
         }
         if (longHoldReady) {
             if (moved) {
                 longHoldReady = false
-                scheduleLongHold(rawX, rawY, delayMs, result, config.hapticEnabled)
+                scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled)
             }
             return
         }
-        scheduleLongHold(rawX, rawY, delayMs, result, config.hapticEnabled)
+        scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled)
     }
 
     private fun scheduleLongHold(
         rawX: Float,
         rawY: Float,
         delayMs: Int,
-        result: GestureEvent.Update,
+        holdAction: EdgeAction,
+        holdPackage: String?,
         hapticEnabled: Boolean,
     ) {
         longHoldAnchorX = rawX
         longHoldAnchorY = rawY
-        longHoldAction = result.action
-        longHoldPackage = result.appPackage
+        longHoldAction = holdAction
+        longHoldPackage = holdPackage
         val task = Runnable {
             longHoldRunnable = null
             if (!handlingStream || cardModeActive) return@Runnable
-            val action = longHoldAction
-            if (action == EdgeAction.NONE) return@Runnable
+            if (longHoldAction == EdgeAction.NONE) return@Runnable
             longHoldReady = true
             tapLongHoldReady(hapticEnabled)
-            if (action == EdgeAction.TASK_SWITCH) enterTaskCardMode()
+            if (longHoldAction == EdgeAction.TASK_LIST) enterTaskCardMode()
         }
         longHoldRunnable = task
         callbacks.postDelayedOnStreamThread(delayMs.toLong(), task)
@@ -673,7 +701,7 @@ internal class EdgeGestureSessionController(
         if (taskCardsPreloaded || !config.longSwipeEnabled) return
         val handle = config.handleFor(side)
         if (!handle.enabled) return
-        if (handle.actionFor(direction, SwipeLength.LONG) != EdgeAction.TASK_SWITCH) return
+        if (handle.actionFor(direction, SwipeLength.HOLD) != EdgeAction.TASK_LIST) return
         val context = overlayAppContext ?: return
         taskCardsPreloaded = true
         val dm = context.resources.displayMetrics

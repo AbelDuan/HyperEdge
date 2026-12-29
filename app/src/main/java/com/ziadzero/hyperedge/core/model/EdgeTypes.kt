@@ -17,6 +17,8 @@ enum class GestureDirection {
 enum class SwipeLength {
     SHORT,
     LONG,
+    /** Long-swipe distance, but held still for the hold delay before it can fire. */
+    HOLD,
 }
 
 enum class EdgeAction(val id: String) {
@@ -25,11 +27,10 @@ enum class EdgeAction(val id: String) {
     HOME("home"),
     RECENTS("recents"),
     PREVIOUS_APP("previous_app"),
-    /**
-     * Long-swipe only: releasing right after the long swipe switches to the previous app;
-     * holding still instead opens the recent-task card strip.
-     */
+    /** Long-swipe: switches straight back to the previous app on release. */
     TASK_SWITCH("task_switch"),
+    /** Long-swipe hold: opens the recent-task card strip once the hold delay elapses. */
+    TASK_LIST("task_list"),
     NOTIFICATIONS("notifications"),
     CONTROL_CENTER("control_center"),
     FLOATING_WINDOW("floating_window"),

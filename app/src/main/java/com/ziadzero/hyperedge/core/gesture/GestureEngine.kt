@@ -387,10 +387,10 @@ class GestureEngine {
         length: SwipeLength,
     ): EdgeAction {
         val action = handle.actionFor(direction, length)
-        return if (action == EdgeAction.TASK_SWITCH && length != SwipeLength.LONG) {
-            EdgeAction.NONE
-        } else {
-            action
+        return when {
+            action == EdgeAction.TASK_SWITCH && length != SwipeLength.LONG -> EdgeAction.NONE
+            action == EdgeAction.TASK_LIST && length != SwipeLength.HOLD -> EdgeAction.NONE
+            else -> action
         }
     }
 

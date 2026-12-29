@@ -76,6 +76,11 @@ internal object HyperActionExecutor {
                 EdgeAction.TASK_SWITCH -> PanelController.runAfterCollapse(mainHandler) {
                     NavigationWindowActions.performPreviousApp(context, PanelController.commandQueue())
                 }
+                // Normally handled by the gesture session's card mode; this path only fires when
+                // the strip could not open (missing overlay context), so fall back to Recents.
+                EdgeAction.TASK_LIST -> PanelController.runAfterCollapse(mainHandler) {
+                    NavigationWindowActions.performRecents(context, PanelController.commandQueue())
+                }
                 EdgeAction.NOTIFICATIONS -> PanelController.performNotifications(context, mainHandler)
                 EdgeAction.CONTROL_CENTER -> PanelController.performControlCenter(mainHandler)
                 EdgeAction.FLOATING_WINDOW -> PanelController.runAfterCollapse(mainHandler) {

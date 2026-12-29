@@ -363,3 +363,21 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
   UI 的「卡片触发延迟」滑块已移除。
 - 停驻容差 `LONG_HOLD_MOVE_SLOP_DP` 5dp → 10dp：手指静止时的自然抖动不应重置计时。
 - 震动语义不变：短滑 armed 即震；长滑只在延迟到点震一次；进入长滑区不震。
+
+## 三档动作模型（v1.4.0-fork.243）
+
+`SwipeLength` = `SHORT` / `LONG` / `HOLD`（长滑停顿）。`HandleConfig` 新增
+`holdStraightAction` / `holdDiagonalUpAction` / `holdDiagonalDownAction`（及 App 包字段）。
+每应用规则 `HandleActionOverrides` 也加了 `holdStraight` / `holdDiagonalUp` / `holdDiagonalDown`。
+
+- 距离/角度判定完全沿用长滑（`longSwipeDistancePercent` 等），`HOLD` 只多一个停留延迟判定。
+- `LONG` 槽：滑到长滑区松手即触发（无延迟）。
+- `HOLD` 槽：进入长滑区后持续停住（容差 `LONG_HOLD_MOVE_SLOP_DP`，10dp）到
+  `longSwipeHoldDelayMs`（默认 300）→ 震动一次 → 松手触发；若 HOLD 槽是 `TASK_LIST`，
+  震动后立刻进入多任务卡片（`enterTaskCardMode`）。
+- 震动：`justArmed`（短滑可触发）→ `justEnteredLong`（长滑槽有动作时，长滑可触发）→
+  hold 到点（`tapLongHoldReady`，长滑停顿可触发）。
+- 多任务：`TASK_SWITCH` 现在只表示「立即切上一个应用」；新的 `TASK_LIST` 只出现在 HOLD 槽，
+  用于打开多任务缩略图。旧配置（LONG 槽是 `TASK_SWITCH` 且无 hold 字段）读取时自动把对应
+  HOLD 槽迁移成 `TASK_LIST`。
+- 动作选择器过滤：`TASK_SWITCH` 只在长滑档、`TASK_LIST` 只在长滑停顿档。

@@ -43,6 +43,7 @@
     <string name="section_gestures">Swipe actions</string>
     <string name="swipe_length_short">Short</string>
     <string name="swipe_length_long">Long</string>
+    <string name="swipe_length_hold">Long hold</string>
     <string name="toggle_long_swipe">Long swipe</string>
     <string name="toggle_long_swipe_sub">Swipe deeper for extra actions</string>
     <string name="slider_long_swipe_distance">Long swipe distance</string>
@@ -178,6 +179,7 @@
     <string name="action_recents">Recents</string>
     <string name="action_previous_app">Previous app</string>
     <string name="action_task_switch">Recent task cards</string>
+    <string name="action_task_list">Recent task list</string>
     <string name="action_notifications">Notifications</string>
     <string name="action_control_center">Control Center</string>
     <string name="action_floating_window">Floating window</string>

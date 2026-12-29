@@ -43,6 +43,7 @@
     <string name="section_gestures">滑动动作</string>
     <string name="swipe_length_short">短滑</string>
     <string name="swipe_length_long">长滑</string>
+    <string name="swipe_length_hold">长滑停顿</string>
     <string name="toggle_long_swipe">长滑动作</string>
     <string name="toggle_long_swipe_sub">滑得更远可触发额外动作</string>
     <string name="slider_long_swipe_distance">长滑距离</string>
@@ -178,6 +179,7 @@
     <string name="action_recents">最近任务</string>
     <string name="action_previous_app">上一个应用</string>
     <string name="action_task_switch">最近任务卡片</string>
+    <string name="action_task_list">多任务列表</string>
     <string name="action_notifications">通知栏</string>
     <string name="action_control_center">控制中心</string>
     <string name="action_floating_window">小窗</string>

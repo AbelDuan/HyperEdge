@@ -250,9 +250,10 @@ private fun SwipeLengthSwitcher(
             listOf(
                 SwipeLength.SHORT to R.string.swipe_length_short,
                 SwipeLength.LONG to R.string.swipe_length_long,
+                SwipeLength.HOLD to R.string.swipe_length_hold,
             ).forEach { (len, labelRes) ->
                 val isSelected = selectedLength == len
-                val activeTint = if (len == SwipeLength.LONG) longAccent else primary
+                val activeTint = if (len != SwipeLength.SHORT) longAccent else primary
                 Surface(
                     shape = RoundedCornerShape(9.dp),
                     color = if (isSelected) activeTint.copy(alpha = if (hyper.isDark) 0.24f else 0.14f) else Color.Transparent,
@@ -489,10 +490,10 @@ private fun PhoneSilhouetteCanvas(
                     val startX = if (side == EdgeSide.LEFT) x + scaledW + 4.dp.toPx() else x - 4.dp.toPx()
                     val dirSign = if (side == EdgeSide.LEFT) 1f else -1f
 
-                    val rayAccent = if (selectedLength == SwipeLength.LONG) Color(0xFF7B61FF) else primary
+                    val rayAccent = if (selectedLength != SwipeLength.SHORT) Color(0xFF7B61FF) else primary
                     // Same physical distance the engine uses: percent x 412dp, expressed as a
                     // fraction of this panel's width so the picture matches the real threshold.
-                    val rayLen = if (selectedLength == SwipeLength.LONG) {
+                    val rayLen = if (selectedLength != SwipeLength.SHORT) {
                         val longPx = SWIPE_REFERENCE_DP * (animatedLongTrigger / 100f)
                         w * (longPx / panelWidthDp).coerceIn(0.06f, 0.94f)
                     } else {

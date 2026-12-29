@@ -54,6 +54,9 @@ data class HandleActionOverrides(
     val longStraight: ActionSlotOverride? = null,
     val longDiagonalUp: ActionSlotOverride? = null,
     val longDiagonalDown: ActionSlotOverride? = null,
+    val holdStraight: ActionSlotOverride? = null,
+    val holdDiagonalUp: ActionSlotOverride? = null,
+    val holdDiagonalDown: ActionSlotOverride? = null,
 ) {
     fun slotFor(
         direction: GestureDirection,
@@ -68,6 +71,11 @@ data class HandleActionOverrides(
             GestureDirection.STRAIGHT -> longStraight
             GestureDirection.DIAGONAL_UP -> longDiagonalUp
             GestureDirection.DIAGONAL_DOWN -> longDiagonalDown
+        }
+        SwipeLength.HOLD -> when (direction) {
+            GestureDirection.STRAIGHT -> holdStraight
+            GestureDirection.DIAGONAL_UP -> holdDiagonalUp
+            GestureDirection.DIAGONAL_DOWN -> holdDiagonalDown
         }
     }
 
@@ -88,6 +96,11 @@ data class HandleActionOverrides(
                 GestureDirection.DIAGONAL_UP -> copy(longDiagonalUp = clean)
                 GestureDirection.DIAGONAL_DOWN -> copy(longDiagonalDown = clean)
             }
+            SwipeLength.HOLD -> when (direction) {
+                GestureDirection.STRAIGHT -> copy(holdStraight = clean)
+                GestureDirection.DIAGONAL_UP -> copy(holdDiagonalUp = clean)
+                GestureDirection.DIAGONAL_DOWN -> copy(holdDiagonalDown = clean)
+            }
         }
     }
 
@@ -99,6 +112,9 @@ data class HandleActionOverrides(
         if (longStraight != null) n++
         if (longDiagonalUp != null) n++
         if (longDiagonalDown != null) n++
+        if (holdStraight != null) n++
+        if (holdDiagonalUp != null) n++
+        if (holdDiagonalDown != null) n++
         return n
     }
 
@@ -111,6 +127,9 @@ data class HandleActionOverrides(
         longStraight = longStraight?.sanitized(),
         longDiagonalUp = longDiagonalUp?.sanitized(),
         longDiagonalDown = longDiagonalDown?.sanitized(),
+        holdStraight = holdStraight?.sanitized(),
+        holdDiagonalUp = holdDiagonalUp?.sanitized(),
+        holdDiagonalDown = holdDiagonalDown?.sanitized(),
     )
 
     fun toJsonObject(): JSONObject = JSONObject().apply {
@@ -120,6 +139,9 @@ data class HandleActionOverrides(
         longStraight?.let { put("longStraight", it.toJsonObject()) }
         longDiagonalUp?.let { put("longDiagonalUp", it.toJsonObject()) }
         longDiagonalDown?.let { put("longDiagonalDown", it.toJsonObject()) }
+        holdStraight?.let { put("holdStraight", it.toJsonObject()) }
+        holdDiagonalUp?.let { put("holdDiagonalUp", it.toJsonObject()) }
+        holdDiagonalDown?.let { put("holdDiagonalDown", it.toJsonObject()) }
     }
 
     companion object {
@@ -132,6 +154,9 @@ data class HandleActionOverrides(
                 longStraight = ActionSlotOverride.fromJsonObject(obj.optJSONObject("longStraight")),
                 longDiagonalUp = ActionSlotOverride.fromJsonObject(obj.optJSONObject("longDiagonalUp")),
                 longDiagonalDown = ActionSlotOverride.fromJsonObject(obj.optJSONObject("longDiagonalDown")),
+                holdStraight = ActionSlotOverride.fromJsonObject(obj.optJSONObject("holdStraight")),
+                holdDiagonalUp = ActionSlotOverride.fromJsonObject(obj.optJSONObject("holdDiagonalUp")),
+                holdDiagonalDown = ActionSlotOverride.fromJsonObject(obj.optJSONObject("holdDiagonalDown")),
             )
         }
     }

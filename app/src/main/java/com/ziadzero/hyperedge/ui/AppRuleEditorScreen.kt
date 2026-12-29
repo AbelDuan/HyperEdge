@@ -406,6 +406,13 @@ fun AppRuleEditorScreen(
                                 onClick = { selectedLength = SwipeLength.LONG },
                                 modifier = Modifier.weight(1f),
                             )
+                            ModeOptionPill(
+                                label = stringResource(R.string.swipe_length_hold),
+                                selected = activeLength == SwipeLength.HOLD,
+                                accent = LongSwipeViolet,
+                                onClick = { selectedLength = SwipeLength.HOLD },
+                                modifier = Modifier.weight(1f),
+                            )
                         }
                         HyperDivider()
                     }
@@ -426,7 +433,7 @@ fun AppRuleEditorScreen(
                             stringResource(R.string.per_app_default_prefix, globalLabel)
                         }
                         val rowAccent = if (overrideSlot != null) {
-                            if (activeLength == SwipeLength.LONG) LongSwipeViolet else primary
+                            if (activeLength != SwipeLength.SHORT) LongSwipeViolet else primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }

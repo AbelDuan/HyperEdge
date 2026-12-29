@@ -58,8 +58,13 @@ fun ActionPickerSheet(
     val grouped = ActionCategory.entries.map { cat ->
         cat to EdgeAction.entries.filter { action ->
             ActionMetadata.category(action) == cat &&
-                // Task cards are a long-swipe-only action; hide them from short slots.
-                (action != EdgeAction.TASK_SWITCH || swipeLength == SwipeLength.LONG)
+                // Multi-task actions are tier-specific: TASK_SWITCH switches from the immediate
+                // long slot, TASK_LIST opens the card strip from the long-hold slot.
+                when (action) {
+                    EdgeAction.TASK_SWITCH -> swipeLength == SwipeLength.LONG
+                    EdgeAction.TASK_LIST -> swipeLength == SwipeLength.HOLD
+                    else -> true
+                }
         }
     }
 
@@ -90,10 +95,10 @@ fun ActionPickerSheet(
                     val sideTitle = stringResource(
                         if (side == EdgeSide.LEFT) R.string.tab_left_handle else R.string.tab_right_handle
                     )
-                    val lengthSuffix = if (swipeLength == SwipeLength.LONG) {
-                        " · ${stringResource(R.string.swipe_length_long)}"
-                    } else {
-                        ""
+                    val lengthSuffix = when (swipeLength) {
+                        SwipeLength.LONG -> " · ${stringResource(R.string.swipe_length_long)}"
+                        SwipeLength.HOLD -> " · ${stringResource(R.string.swipe_length_hold)}"
+                        else -> ""
                     }
                     Text(
                         text = "$sideTitle · ${directionLabel(direction)}$lengthSuffix",
