@@ -381,3 +381,12 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
   用于打开多任务缩略图。旧配置（LONG 槽是 `TASK_SWITCH` 且无 hold 字段）读取时自动把对应
   HOLD 槽迁移成 `TASK_LIST`。
 - 动作选择器过滤：`TASK_SWITCH` 只在长滑档、`TASK_LIST` 只在长滑停顿档。
+
+## 长滑停顿触发方式（v1.4.0-fork.244）
+
+`EdgeConfig.longSwipeHoldAutoFire`（默认 false）：
+
+- false：停顿到点 → 震动 → 松手触发 HOLD 槽动作（原行为）。
+- true：停顿到点 → 震动 → 立即执行 HOLD 槽动作（`fireLongHoldAction`），此手势后续松手不再重复执行；
+  `TASK_LIST` 两种模式都在震动后进入多任务卡片。
+- UI：设置 →「长滑停留延迟」滑块下方的「长滑停顿后自动触发」开关。

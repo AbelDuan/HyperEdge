@@ -850,6 +850,21 @@ private fun MainSettingsContent(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
+                    HyperToggleRow(
+                        icon = HyperIcons.AutoAwesome,
+                        iconTint = primary,
+                        title = stringResource(R.string.toggle_long_swipe_hold_auto),
+                        subtitle = stringResource(R.string.toggle_long_swipe_hold_auto_sub),
+                        checked = config.longSwipeHoldAutoFire,
+                        enabled = config.masterEnabled,
+                        onCheckedChange = { onConfigChange(config.copy(longSwipeHoldAutoFire = on)) },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = config.longSwipeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
                     val taskSensitivity = config.taskSwitchSensitivityPercent.coerceIn(40f, 300f)
                     HyperSliderRow(
                         label = stringResource(R.string.slider_task_switch_sensitivity),

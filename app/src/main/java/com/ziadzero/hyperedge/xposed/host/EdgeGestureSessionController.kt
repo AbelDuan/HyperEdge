@@ -91,6 +91,7 @@ internal class EdgeGestureSessionController(
     private var longHoldAction: EdgeAction = EdgeAction.NONE
     private var longHoldPackage: String? = null
     private var longHoldReady = false
+    private var longHoldFired = false
     private var taskHoldRunnable: Runnable? = null
     private var taskHoldAnchorX = 0f
     private var taskHoldAnchorY = 0f
@@ -219,6 +220,7 @@ internal class EdgeGestureSessionController(
         cancelTaskCardIdleTimeout()
         cancelLongHold()
         longHoldReady = false
+        longHoldFired = false
         taskCardsPreloaded = false
         suppressStreamUntilUp = false
         streamFromLeft = side == EdgeSide.LEFT
@@ -495,7 +497,7 @@ internal class EdgeGestureSessionController(
             } else {
                 result.appPackage
             }
-            if (action != EdgeAction.NONE) {
+            if (action != EdgeAction.NONE && !longHoldFired) {
                 if (config.hapticEnabled && !alreadyFiredHaptic) {
                     callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
                 }
@@ -552,6 +554,10 @@ internal class EdgeGestureSessionController(
             longHoldAction = EdgeAction.NONE
             return
         }
+        if (longHoldFired) {
+            cancelLongHold()
+            return
+        }
         val holdPackage = handle.appPackageFor(result.direction, SwipeLength.HOLD)
         // Hold settings shared by every long action: multi-task opens its card strip on the same
         // tap that makes other long actions releasable.
@@ -566,7 +572,11 @@ internal class EdgeGestureSessionController(
                 longHoldAction = holdAction
                 longHoldPackage = holdPackage
                 tapLongHoldReady(config.hapticEnabled)
-                if (holdAction == EdgeAction.TASK_LIST) enterTaskCardMode()
+                if (holdAction == EdgeAction.TASK_LIST) {
+                    enterTaskCardMode()
+                } else if (config.longSwipeHoldAutoFire) {
+                    fireLongHoldAction(holdAction, holdPackage)
+                }
             }
             return
         }
@@ -580,18 +590,18 @@ internal class EdgeGestureSessionController(
                 callbacks.removeStreamCallbacks(existing)
                 longHoldRunnable = null
                 longHoldReady = false
-                scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled)
+                scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled, config.longSwipeHoldAutoFire)
             }
             return
         }
         if (longHoldReady) {
             if (moved) {
                 longHoldReady = false
-                scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled)
+                scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled, config.longSwipeHoldAutoFire)
             }
             return
         }
-        scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled)
+        scheduleLongHold(rawX, rawY, delayMs, holdAction, holdPackage, config.hapticEnabled, config.longSwipeHoldAutoFire)
     }
 
     private fun scheduleLongHold(
@@ -601,6 +611,7 @@ internal class EdgeGestureSessionController(
         holdAction: EdgeAction,
         holdPackage: String?,
         hapticEnabled: Boolean,
+        autoFire: Boolean,
     ) {
         longHoldAnchorX = rawX
         longHoldAnchorY = rawY
@@ -612,10 +623,23 @@ internal class EdgeGestureSessionController(
             if (longHoldAction == EdgeAction.NONE) return@Runnable
             longHoldReady = true
             tapLongHoldReady(hapticEnabled)
-            if (longHoldAction == EdgeAction.TASK_LIST) enterTaskCardMode()
+            if (longHoldAction == EdgeAction.TASK_LIST) {
+                enterTaskCardMode()
+            } else if (autoFire) {
+                fireLongHoldAction(longHoldAction, longHoldPackage)
+            }
         }
         longHoldRunnable = task
         callbacks.postDelayedOnStreamThread(delayMs.toLong(), task)
+    }
+
+    /** Auto-fire mode: execute the hold action right after its tap; release then does nothing. */
+    private fun fireLongHoldAction(action: EdgeAction, pkg: String?) {
+        if (longHoldFired || action == EdgeAction.NONE || action == EdgeAction.TASK_LIST) return
+        longHoldFired = true
+        val down = savedDownEvent
+        callbacks.runOnOverlayThread { indicatorView?.dismiss() }
+        callbacks.onCommit(action, pkg, activeAnchorView, down?.rawX ?: 0f, down?.rawY ?: 0f)
     }
 
     /** One tap when the long action becomes releasable; consumed so release does not tap again. */

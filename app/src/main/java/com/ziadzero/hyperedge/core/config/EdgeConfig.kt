@@ -276,6 +276,8 @@ data class EdgeConfig(
      * fires. 0 disables the wait (the long action commits on release as before).
      */
     val longSwipeHoldDelayMs: Int = 300,
+    /** true: the hold action fires as soon as the delay elapses (after the tap); false: wait for release. */
+    val longSwipeHoldAutoFire: Boolean = false,
     val diagonalAngleDeg: Float = 32f,
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
@@ -440,6 +442,7 @@ data class EdgeConfig(
         put("longSwipeEnabled", longSwipeEnabled)
         put("longSwipeDistancePercent", longSwipeDistancePercent.toDouble())
         put("longSwipeHoldDelayMs", longSwipeHoldDelayMs)
+        put("longSwipeHoldAutoFire", longSwipeHoldAutoFire)
         put("diagonalAngleDeg", diagonalAngleDeg.toDouble())
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
@@ -537,6 +540,7 @@ data class EdgeConfig(
                     triggerDistancePercent = shortPct,
                     longSwipeEnabled = obj.optBoolean("longSwipeEnabled", false),
                     longSwipeHoldDelayMs = obj.optInt("longSwipeHoldDelayMs", 300),
+                    longSwipeHoldAutoFire = obj.optBoolean("longSwipeHoldAutoFire", false),
                     longSwipeDistancePercent = longPct,
                     diagonalAngleDeg = obj.optDouble("diagonalAngleDeg", 32.0).toFloat(),
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
