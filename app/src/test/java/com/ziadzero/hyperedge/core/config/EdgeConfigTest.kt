@@ -206,7 +206,8 @@ class EdgeConfigTest {
         assertFalse(decoded.longSwipeEnabled)
         assertEquals(55f / 394f * 100f, decoded.triggerDistancePercent, 0.2f)
         assertEquals(150f / 394f * 100f, decoded.longSwipeDistancePercent, 0.2f)
-        assertEquals(EdgeAction.NONE, decoded.rightHandle.actionFor(GestureDirection.STRAIGHT, SwipeLength.LONG))
+        // Defaults are the operator's current setup: the immediate long slot switches back.
+        assertEquals(EdgeAction.BACK, decoded.rightHandle.actionFor(GestureDirection.STRAIGHT, SwipeLength.LONG))
         assertNull(decoded.rightHandle.appPackageFor(GestureDirection.DIAGONAL_UP, SwipeLength.LONG))
     }
 }

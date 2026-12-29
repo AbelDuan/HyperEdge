@@ -408,7 +408,11 @@ class GestureEngineTest {
         assertFalse(deepDisabled.justEnteredLong)
 
         // Enabled globally, but DIAGONAL_UP long action is NONE -> stays SHORT
-        val unassignedDirCfg = config.copy(longSwipeEnabled = true, longSwipeDistancePercent = 30f)
+        val unassignedDirCfg = config.copy(
+            longSwipeEnabled = true,
+            longSwipeDistancePercent = 30f,
+            rightHandle = config.rightHandle.copy(longDiagonalUpAction = EdgeAction.NONE),
+        )
         val engine2 = GestureEngine()
         send(engine2, ACTION_DOWN, 1270f, 1600f, cfg = unassignedDirCfg)
         send(engine2, ACTION_MOVE, 1200f, 1520f, cfg = unassignedDirCfg)

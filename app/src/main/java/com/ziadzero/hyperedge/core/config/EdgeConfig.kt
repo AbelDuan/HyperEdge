@@ -243,6 +243,9 @@ data class HandleConfig(
             holdStraightAction = EdgeAction.NONE,
             holdDiagonalUpAction = EdgeAction.NONE,
             holdDiagonalDownAction = EdgeAction.NONE,
+            holdStraightAppPackage = null,
+            holdDiagonalUpAppPackage = null,
+            holdDiagonalDownAppPackage = null,
         )
 
         fun fromJsonObject(obj: JSONObject?, fallback: HandleConfig): HandleConfig {
