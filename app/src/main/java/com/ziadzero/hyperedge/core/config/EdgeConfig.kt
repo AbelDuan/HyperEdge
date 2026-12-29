@@ -214,6 +214,11 @@ data class EdgeConfig(
     val triggerDistancePercent: Float = 14f,
     val longSwipeEnabled: Boolean = false,
     val longSwipeDistancePercent: Float = 38f,
+    /**
+     * How long the finger must stay still at the long-swipe position before the long action
+     * fires. 0 disables the wait (the long action commits on release as before).
+     */
+    val longSwipeHoldDelayMs: Int = 300,
     val diagonalAngleDeg: Float = 32f,
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
@@ -355,6 +360,7 @@ data class EdgeConfig(
         return copy(
             triggerDistancePercent = triggerDistancePercent.coerceIn(8f, 45f),
             longSwipeDistancePercent = longSwipeDistancePercent.coerceIn(20f, 80f),
+            longSwipeHoldDelayMs = longSwipeHoldDelayMs.coerceIn(0, 1500),
             diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
             leftHandle = leftHandle.sanitized(),
             rightHandle = rightHandle.sanitized(),
@@ -376,6 +382,7 @@ data class EdgeConfig(
         put("triggerDistancePercent", triggerDistancePercent.toDouble())
         put("longSwipeEnabled", longSwipeEnabled)
         put("longSwipeDistancePercent", longSwipeDistancePercent.toDouble())
+        put("longSwipeHoldDelayMs", longSwipeHoldDelayMs)
         put("diagonalAngleDeg", diagonalAngleDeg.toDouble())
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
@@ -472,6 +479,7 @@ data class EdgeConfig(
                     masterEnabled = obj.optBoolean("masterEnabled", true),
                     triggerDistancePercent = shortPct,
                     longSwipeEnabled = obj.optBoolean("longSwipeEnabled", false),
+                    longSwipeHoldDelayMs = obj.optInt("longSwipeHoldDelayMs", 300),
                     longSwipeDistancePercent = longPct,
                     diagonalAngleDeg = obj.optDouble("diagonalAngleDeg", 32.0).toFloat(),
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),

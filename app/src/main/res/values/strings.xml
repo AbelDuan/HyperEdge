@@ -46,6 +46,8 @@
     <string name="toggle_long_swipe">Long swipe</string>
     <string name="toggle_long_swipe_sub">Swipe deeper for extra actions</string>
     <string name="slider_long_swipe_distance">Long swipe distance</string>
+    <string name="slider_long_swipe_hold">Long-swipe hold delay</string>
+    <string name="slider_long_swipe_hold_off">Off</string>
     <string name="slider_task_switch_sensitivity">Card switch sensitivity</string>
     <string name="slider_task_card_trigger_delay">Card trigger delay</string>
     <string name="slider_task_card_idle_timeout">Task grid timeout</string>

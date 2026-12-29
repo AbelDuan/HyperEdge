@@ -47,6 +47,9 @@ internal class EdgeGestureSessionController(
     private companion object {
         /** Finger movement below this is resting jitter, not an intent to keep swiping. */
         const val TASK_HOLD_MOVE_SLOP_DP = 2.5f
+
+        /** Long-swipe hold: finger movement allowed while the long action waits to fire. */
+        const val LONG_HOLD_MOVE_SLOP_DP = 5f
     }
 
     interface Callbacks {
@@ -82,6 +85,12 @@ internal class EdgeGestureSessionController(
     private var savedDownEvent: MotionEvent? = null
     private var holdRedirectRunnable: Runnable? = null
     private var activeAnchorView: View? = null
+    private var longHoldRunnable: Runnable? = null
+    private var longHoldAnchorX = 0f
+    private var longHoldAnchorY = 0f
+    private var longHoldAction: EdgeAction = EdgeAction.NONE
+    private var longHoldPackage: String? = null
+    private var longHoldCommitted = false
     private var taskHoldRunnable: Runnable? = null
     private var taskHoldAnchorX = 0f
     private var taskHoldAnchorY = 0f
@@ -208,6 +217,8 @@ internal class EdgeGestureSessionController(
         cancelHoldRedirect()
         cancelTaskHold()
         cancelTaskCardIdleTimeout()
+        cancelLongHold()
+        longHoldCommitted = false
         taskCardsPreloaded = false
         suppressStreamUntilUp = false
         streamFromLeft = side == EdgeSide.LEFT
@@ -324,6 +335,7 @@ internal class EdgeGestureSessionController(
         if (!gestureEngine.isTrackingOrActive()) {
             cancelHoldRedirect()
             cancelTaskHold()
+            cancelLongHold()
             val toRedirect = savedDownEvent
             handlingStream = false
             hapticFiredInStream = false
@@ -388,11 +400,13 @@ internal class EdgeGestureSessionController(
                     )
                 }
                 updateTaskHoldCandidate(result, event.rawX, event.rawY, density, config)
+                updateLongHoldCandidate(result, event.rawX, event.rawY, density, config)
             }
 
             GestureEvent.Cancel -> {
                 cancelHoldRedirect()
                 cancelTaskHold()
+                cancelLongHold()
                 callbacks.runOnOverlayThread { indicatorView?.dismiss() }
             }
 
@@ -421,6 +435,7 @@ internal class EdgeGestureSessionController(
 
         cancelHoldRedirect()
         cancelTaskHold()
+        cancelLongHold()
         val actionMasked = event.actionMasked
         val wasTrackingOnly = actionMasked == MotionEvent.ACTION_UP && gestureEngine.isTracking()
         val result = gestureEngine.onMotionEvent(
@@ -454,12 +469,20 @@ internal class EdgeGestureSessionController(
                 callbacks.onRedirect(toRedirect)
             }
         } else if (result is GestureEvent.Commit) {
-            if (config.hapticEnabled && !alreadyFiredHaptic) {
-                callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
+            // A long action with a hold delay only fires after the finger rested long enough
+            // (the pending timer already committed it); releasing early drops it instead of
+            // accidentally triggering the action. TASK_SWITCH has its own hold-to-open flow.
+            val waitsForHold = config.longSwipeEnabled && config.longSwipeHoldDelayMs > 0 &&
+                result.swipeLength == SwipeLength.LONG &&
+                result.action != EdgeAction.TASK_SWITCH
+            if (!longHoldCommitted && !waitsForHold) {
+                if (config.hapticEnabled && !alreadyFiredHaptic) {
+                    callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
+                }
+                callbacks.onCommit(
+                    result.action, result.appPackage, anchor, result.anchorX, result.anchorY,
+                )
             }
-            callbacks.onCommit(
-                result.action, result.appPackage, anchor, result.anchorX, result.anchorY,
-            )
         }
         toRedirect?.recycle()
         return true
@@ -526,6 +549,72 @@ internal class EdgeGestureSessionController(
     private fun cancelTaskHold() {
         taskHoldRunnable?.let { callbacks.removeStreamCallbacks(it) }
         taskHoldRunnable = null
+    }
+
+    /**
+     * A long-swipe action waits here: once the finger reaches the long-swipe zone it has to rest
+     * within [LONG_HOLD_MOVE_SLOP_DP] for [EdgeConfig.longSwipeHoldDelayMs] before the action
+     * fires. Moving again restarts the timer; releasing before the timer fired drops the long
+     * action (prevents an accidental long action when the swipe merely passed through the zone).
+     * TASK_SWITCH keeps its own hold-to-open-card flow.
+     */
+    private fun updateLongHoldCandidate(
+        result: GestureEvent.Update,
+        rawX: Float,
+        rawY: Float,
+        density: Float,
+        config: EdgeConfig,
+    ) {
+        val delayMs = config.longSwipeHoldDelayMs
+        if (!config.longSwipeEnabled || delayMs <= 0 || result.swipeLength != SwipeLength.LONG ||
+            result.action == EdgeAction.NONE || result.action == EdgeAction.TASK_SWITCH
+        ) {
+            cancelLongHold()
+            return
+        }
+        if (longHoldCommitted) return
+        val existing = longHoldRunnable
+        if (existing != null) {
+            val slop = LONG_HOLD_MOVE_SLOP_DP * density
+            val dx = rawX - longHoldAnchorX
+            val dy = rawY - longHoldAnchorY
+            if (dx * dx + dy * dy > slop * slop || longHoldAction != result.action) {
+                callbacks.removeStreamCallbacks(existing)
+                longHoldRunnable = null
+                scheduleLongHold(rawX, rawY, delayMs, result)
+            }
+            return
+        }
+        scheduleLongHold(rawX, rawY, delayMs, result)
+    }
+
+    private fun scheduleLongHold(
+        rawX: Float,
+        rawY: Float,
+        delayMs: Int,
+        result: GestureEvent.Update,
+    ) {
+        longHoldAnchorX = rawX
+        longHoldAnchorY = rawY
+        longHoldAction = result.action
+        longHoldPackage = result.appPackage
+        val task = Runnable {
+            longHoldRunnable = null
+            if (!handlingStream || cardModeActive || longHoldCommitted) return@Runnable
+            val action = longHoldAction
+            if (action == EdgeAction.NONE || action == EdgeAction.TASK_SWITCH) return@Runnable
+            longHoldCommitted = true
+            val down = savedDownEvent
+            callbacks.runOnOverlayThread { indicatorView?.dismiss() }
+            callbacks.onCommit(action, longHoldPackage, activeAnchorView, down?.rawX ?: 0f, down?.rawY ?: 0f)
+        }
+        longHoldRunnable = task
+        callbacks.postDelayedOnStreamThread(delayMs.toLong(), task)
+    }
+
+    private fun cancelLongHold() {
+        longHoldRunnable?.let { callbacks.removeStreamCallbacks(it) }
+        longHoldRunnable = null
     }
 
     private fun enterTaskCardMode() {

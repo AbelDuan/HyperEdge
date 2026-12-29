@@ -831,6 +831,25 @@ private fun MainSettingsContent(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
+                    val holdMs = config.longSwipeHoldDelayMs.coerceIn(0, 1500).toFloat()
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_long_swipe_hold),
+                        valueText = if (holdMs <= 0f) stringResource(R.string.slider_long_swipe_hold_off) else "${holdMs.roundToInt()} ms",
+                        value = holdMs,
+                        defaultValue = 300f,
+                        valueRange = 0f..1500f,
+                        resetTolerance = 1f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            onConfigChange(config.copy(longSwipeHoldDelayMs = it.roundToInt()))
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = config.longSwipeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
                     val taskSensitivity = config.taskSwitchSensitivityPercent.coerceIn(40f, 300f)
                     HyperSliderRow(
                         label = stringResource(R.string.slider_task_switch_sensitivity),

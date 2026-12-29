@@ -330,3 +330,15 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 规则：`DockSidebarBridge` 的方法解析按「候选名列表 + 参数签名」匹配，不要再写死单个名字。
 新增系统版本时只需把新名加进 `EXPAND_METHOD_NAMES` / `IS_SHOWN_METHOD_NAMES`。
 排查入口：`logcat | grep -E "Sidebar prepare|Sidebar expand|expand failed"`。
+
+## 长滑停留延迟（v1.4.0-fork.240）
+
+`EdgeConfig.longSwipeHoldDelayMs`（默认 300，范围 0–1500ms，0 = 关闭）。
+
+行为（`EdgeGestureSessionController`）：
+
+- 进入长滑区（`swipeLength == LONG`）且动作不是 `TASK_SWITCH` 时，启动一个延迟任务；
+  延迟到点且仍在本轮流、未进入卡片模式 → 提交长滑动作（并在此时关掉指示器）。
+- 手指在延迟期间移动超过 `LONG_HOLD_MOVE_SLOP_DP`（5dp）：取消并按新位置重新计时。
+- 延迟未到就抬手：长滑动作不提交（`waitsForHold` 判据）；短滑不受影响。
+- `TASK_SWITCH` 不套这层延迟，它本来就有独立的「停顿进任务卡片」机制（`taskCardTriggerDelayMs`）。
