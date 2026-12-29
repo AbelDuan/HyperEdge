@@ -342,3 +342,15 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 - 手指在延迟期间移动超过 `LONG_HOLD_MOVE_SLOP_DP`（5dp）：取消并按新位置重新计时。
 - 延迟未到就抬手：长滑动作不提交（`waitsForHold` 判据）；短滑不受影响。
 - `TASK_SWITCH` 不套这层延迟，它本来就有独立的「停顿进任务卡片」机制（`taskCardTriggerDelayMs`）。
+
+## 长滑震动时机（v1.4.0-fork.241）
+
+震动表达「现在松手就会执行」：
+
+- 短滑：armed（越过短滑阈值）即震，松手提交（`onHapticReady`）。
+- 长滑（`longSwipeHoldDelayMs > 0`）：进入长滑区不震；停住到延迟结束才震一次
+  （`tapLongHoldReady`，走 `onHapticHandUp`），松手提交长滑动作。
+  延迟内移动超过 `LONG_HOLD_MOVE_SLOP_DP`（5dp）→ 重置计时 + 取消就绪，到点重新震。
+  延迟未到松手 → 长滑不提交。
+- `longSwipeHoldDelayMs == 0`：进入长滑区立即就绪并震，等于旧行为。
+- `TASK_SWITCH`：保留进入长滑时的即时震动（随后是卡片停顿流程）。

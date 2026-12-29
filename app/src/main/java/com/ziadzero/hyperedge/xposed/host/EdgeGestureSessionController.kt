@@ -90,7 +90,7 @@ internal class EdgeGestureSessionController(
     private var longHoldAnchorY = 0f
     private var longHoldAction: EdgeAction = EdgeAction.NONE
     private var longHoldPackage: String? = null
-    private var longHoldCommitted = false
+    private var longHoldReady = false
     private var taskHoldRunnable: Runnable? = null
     private var taskHoldAnchorX = 0f
     private var taskHoldAnchorY = 0f
@@ -218,7 +218,7 @@ internal class EdgeGestureSessionController(
         cancelTaskHold()
         cancelTaskCardIdleTimeout()
         cancelLongHold()
-        longHoldCommitted = false
+        longHoldReady = false
         taskCardsPreloaded = false
         suppressStreamUntilUp = false
         streamFromLeft = side == EdgeSide.LEFT
@@ -375,7 +375,13 @@ internal class EdgeGestureSessionController(
                 cancelHoldRedirect()
                 maybePreloadTaskCards(result.side, result.direction, config)
                 val anchor = activeAnchorView
-                if (result.justEnteredLong && config.hapticEnabled && !longHapticFiredInStream) {
+                // A tap means "releasing now fires this". Short arms at once; a long action
+                // taps only when its hold delay has elapsed (hapticTappedLongReady), not the
+                // moment the finger crosses into the long zone. TASK_SWITCH keeps the instant
+                // tap because it opens the card strip on hold instead of committing an action.
+                if (result.justEnteredLong && result.action == EdgeAction.TASK_SWITCH &&
+                    config.hapticEnabled && !longHapticFiredInStream
+                ) {
                     longHapticFiredInStream = true
                     hapticFiredInStream = true
                     callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
@@ -475,7 +481,7 @@ internal class EdgeGestureSessionController(
             val waitsForHold = config.longSwipeEnabled && config.longSwipeHoldDelayMs > 0 &&
                 result.swipeLength == SwipeLength.LONG &&
                 result.action != EdgeAction.TASK_SWITCH
-            if (!longHoldCommitted && !waitsForHold) {
+            if (!waitsForHold || longHoldReady) {
                 if (config.hapticEnabled && !alreadyFiredHaptic) {
                     callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
                 }
@@ -552,11 +558,11 @@ internal class EdgeGestureSessionController(
     }
 
     /**
-     * A long-swipe action waits here: once the finger reaches the long-swipe zone it has to rest
-     * within [LONG_HOLD_MOVE_SLOP_DP] for [EdgeConfig.longSwipeHoldDelayMs] before the action
-     * fires. Moving again restarts the timer; releasing before the timer fired drops the long
-     * action (prevents an accidental long action when the swipe merely passed through the zone).
-     * TASK_SWITCH keeps its own hold-to-open-card flow.
+     * Long-swipe hold: once the finger is in the long zone it must rest within
+     * [LONG_HOLD_MOVE_SLOP_DP] for [EdgeConfig.longSwipeHoldDelayMs] milliseconds before the
+     * long action becomes releasable. At that moment the module taps once (haptic = "release
+     * now fires this"); releasing before the tap does nothing. Moving past the slop resets both
+     * the timer and the ready state. TASK_SWITCH keeps its own hold-to-open-card flow.
      */
     private fun updateLongHoldCandidate(
         result: GestureEvent.Update,
@@ -566,26 +572,46 @@ internal class EdgeGestureSessionController(
         config: EdgeConfig,
     ) {
         val delayMs = config.longSwipeHoldDelayMs
-        if (!config.longSwipeEnabled || delayMs <= 0 || result.swipeLength != SwipeLength.LONG ||
-            result.action == EdgeAction.NONE || result.action == EdgeAction.TASK_SWITCH
-        ) {
+        val isLongAction = config.longSwipeEnabled && result.swipeLength == SwipeLength.LONG &&
+            result.action != EdgeAction.NONE && result.action != EdgeAction.TASK_SWITCH
+        if (!isLongAction) {
             cancelLongHold()
+            longHoldReady = false
+            longHoldAction = EdgeAction.NONE
             return
         }
-        if (longHoldCommitted) return
-        val existing = longHoldRunnable
-        if (existing != null) {
-            val slop = LONG_HOLD_MOVE_SLOP_DP * density
-            val dx = rawX - longHoldAnchorX
-            val dy = rawY - longHoldAnchorY
-            if (dx * dx + dy * dy > slop * slop || longHoldAction != result.action) {
-                callbacks.removeStreamCallbacks(existing)
-                longHoldRunnable = null
-                scheduleLongHold(rawX, rawY, delayMs, result)
+        if (delayMs <= 0) {
+            cancelLongHold()
+            if (!longHoldReady) {
+                longHoldReady = true
+                longHoldAction = result.action
+                longHoldPackage = result.appPackage
+                tapLongHoldReady(config.hapticEnabled)
             }
             return
         }
-        scheduleLongHold(rawX, rawY, delayMs, result)
+        val slop = LONG_HOLD_MOVE_SLOP_DP * density
+        val dx = rawX - longHoldAnchorX
+        val dy = rawY - longHoldAnchorY
+        val moved = dx * dx + dy * dy > slop * slop || longHoldAction != result.action
+        val existing = longHoldRunnable
+        if (existing != null) {
+            if (moved) {
+                callbacks.removeStreamCallbacks(existing)
+                longHoldRunnable = null
+                longHoldReady = false
+                scheduleLongHold(rawX, rawY, delayMs, result, config.hapticEnabled)
+            }
+            return
+        }
+        if (longHoldReady) {
+            if (moved) {
+                longHoldReady = false
+                scheduleLongHold(rawX, rawY, delayMs, result, config.hapticEnabled)
+            }
+            return
+        }
+        scheduleLongHold(rawX, rawY, delayMs, result, config.hapticEnabled)
     }
 
     private fun scheduleLongHold(
@@ -593,6 +619,7 @@ internal class EdgeGestureSessionController(
         rawY: Float,
         delayMs: Int,
         result: GestureEvent.Update,
+        hapticEnabled: Boolean,
     ) {
         longHoldAnchorX = rawX
         longHoldAnchorY = rawY
@@ -600,16 +627,22 @@ internal class EdgeGestureSessionController(
         longHoldPackage = result.appPackage
         val task = Runnable {
             longHoldRunnable = null
-            if (!handlingStream || cardModeActive || longHoldCommitted) return@Runnable
+            if (!handlingStream || cardModeActive) return@Runnable
             val action = longHoldAction
             if (action == EdgeAction.NONE || action == EdgeAction.TASK_SWITCH) return@Runnable
-            longHoldCommitted = true
-            val down = savedDownEvent
-            callbacks.runOnOverlayThread { indicatorView?.dismiss() }
-            callbacks.onCommit(action, longHoldPackage, activeAnchorView, down?.rawX ?: 0f, down?.rawY ?: 0f)
+            longHoldReady = true
+            tapLongHoldReady(hapticEnabled)
         }
         longHoldRunnable = task
         callbacks.postDelayedOnStreamThread(delayMs.toLong(), task)
+    }
+
+    /** One tap when the long action becomes releasable; consumed so release does not tap again. */
+    private fun tapLongHoldReady(hapticEnabled: Boolean) {
+        if (!hapticEnabled) return
+        longHapticFiredInStream = true
+        hapticFiredInStream = true
+        callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
     }
 
     private fun cancelLongHold() {
