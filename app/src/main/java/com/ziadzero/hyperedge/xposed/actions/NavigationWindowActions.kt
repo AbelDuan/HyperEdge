@@ -149,7 +149,9 @@ internal object NavigationWindowActions {
             now, now, action, keyCode, 0, 0,
             KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
             KeyEvent.FLAG_FROM_SYSTEM or KeyEvent.FLAG_VIRTUAL_HARD_KEY,
-            InputDevice.SOURCE_KEYBOARD,
+            // Same source the ROM's EdgeBackGestureHandler uses: KEYBOARD | BUTTON class.
+            // SYSTEMUI sends 257 (0x101); SOURCE_KEYBOARD alone (0x100) has no class bits.
+            InputDevice.SOURCE_KEYBOARD or InputDevice.SOURCE_CLASS_BUTTON,
         )
         Reflect.callMethod(event, "setDisplayId", displayId)
         return event

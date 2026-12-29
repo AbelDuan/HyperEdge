@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.0-fork.245
+
+### 返回键事件与系统完全对齐
+- 反编译本机 MiuiSystemUI 的 `EdgeBackGestureHandler`：系统注入的 BACK 键 `source = 257`（`SOURCE_KEYBOARD | SOURCE_CLASS_BUTTON`，0x101），
+  而模块之前用的是 `SOURCE_KEYBOARD`（0x100，按钮类位为 0），事件与系统并不完全一致。
+  已改为与系统同值，其余字段（flags 0x48、deviceId -1、scancode 0、displayId）本就一致。
+
 ## v1.4.0-fork.244
 
 ### 长滑停顿：松手触发 / 到点自动触发 开关

@@ -390,3 +390,12 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 - true：停顿到点 → 震动 → 立即执行 HOLD 槽动作（`fireLongHoldAction`），此手势后续松手不再重复执行；
   `TASK_LIST` 两种模式都在震动后进入多任务卡片。
 - UI：设置 →「长滑停留延迟」滑块下方的「长滑停顿后自动触发」开关。
+
+## BACK 事件与系统完全一致（v1.4.0-fork.245）
+
+反编译本机 `MiuiSystemUI.apk` 的 `com.android.systemui.navigationbar.gestural.EdgeBackGestureHandler`：
+系统注入的 BACK 键为
+`new KeyEvent(now, now, action, 4, 0, 0, -1 /*deviceId*/, 0, 72 /*FLAG_FROM_SYSTEM|FLAG_VIRTUAL_HARD_KEY*/, 257 /*source*/)`。
+
+`257 = SOURCE_KEYBOARD(0x100) | SOURCE_CLASS_BUTTON(0x1)`。模块原用 `SOURCE_KEYBOARD` 单值（0x100，
+类位为 0），现改为 `SOURCE_KEYBOARD or SOURCE_CLASS_BUTTON`，其余字段本就一致。
