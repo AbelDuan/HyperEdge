@@ -410,3 +410,14 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 - 长滑（LONG）槽为空时，越过长滑距离不再切入 LONG（仍按 SHORT）；避免「滑远一点什么都不执行」。
 - 停住释放：即使引擎在 UP 返回 Cancel（未达短滑阈值），只要 hold 已就绪也提交 HOLD 槽动作。
 - 设置：长滑开关+长滑距离；滑动停住开关+停住距离+停住延迟+停住后自动触发。
+
+## 滑动停住只按时间判定（v1.4.0-fork.247）
+
+- `holdSwipeDistancePercent` 字段、滑块与判定全部移除：`GestureEngine` 的 `holdEligible`
+  只要求 `holdSwipeEnabled` 打开且该方向 HOLD 槽有动作；一旦手势激活（有滑动）即开始/维持停住计时，
+  停住达到 `longSwipeHoldDelayMs` 即就绪（或自动触发），与距离/短滑/长滑阈值无关。
+- 停住容差仍为 `LONG_HOLD_MOVE_SLOP_DP`（10dp）：移动超过它重置计时。
+- EdgeConfig 默认值 = 2026-12-29 用户的当前配置（短滑 30.427%、长滑 56.254%、角度 29.363°、
+  长滑/停住延迟 119ms + 自动触发、左右/外屏手柄几何与动作、外屏距离、游戏模板「游戏」、自定义游戏、
+  任务灵敏度/卡片停留等）。HandleConfig 默认值同步为右/左手柄的当前值，
+  新增 `defaultOuterRight()`；默认模板由 `defaultGameTemplate()` 提供（id tmxk2ue7h）。

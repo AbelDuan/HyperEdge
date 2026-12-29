@@ -86,7 +86,7 @@ class GestureEngine {
             val appPackage: String? = null,
             val swipeLength: SwipeLength = SwipeLength.SHORT,
             val justEnteredLong: Boolean = false,
-            /** Swipe reached the independent hold-tier distance (config.holdSwipeDistancePercent). */
+            /** A hold-slot action exists and the hold tier is enabled (no distance requirement). */
             val holdEligible: Boolean = false,
         ) : GestureEvent
 
@@ -319,10 +319,10 @@ class GestureEngine {
 
         val action = actionFor(handle, currentDirection, swipeLength)
         val appPackage = handle.appPackageFor(currentDirection, swipeLength)
+        // Swipe-and-hold has no distance threshold: any active gesture qualifies; only how long
+        // the finger rests (handled by the session timer) decides.
         val holdAction = handle.actionFor(currentDirection, SwipeLength.HOLD)
-        val holdThresholdPx = swipeReference() * (config.holdSwipeDistancePercent / 100f)
-        val holdEligible = config.holdSwipeEnabled && holdAction != EdgeAction.NONE &&
-            effOffset >= holdThresholdPx
+        val holdEligible = config.holdSwipeEnabled && holdAction != EdgeAction.NONE
 
         return GestureEvent.Update(
             side = activeSide,

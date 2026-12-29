@@ -762,6 +762,7 @@ private fun MainSettingsContent(
             val shortPct = config.triggerDistancePercent.coerceIn(8f, 45f)
             val longPct = config.longSwipeDistancePercent.coerceIn(20f, 80f)
             val angleDeg = config.diagonalAngleDeg.coerceIn(15f, 65f)
+            val holdSummaryLabel = stringResource(R.string.swipe_length_hold)
             HyperExpandableSection(
                 icon = HyperIcons.TuneSliders,
                 iconTint = Color(0xFF16A366),
@@ -769,9 +770,7 @@ private fun MainSettingsContent(
                 summary = buildString {
                     append("${shortPct.roundToInt()}%")
                     if (config.longSwipeEnabled) append(" · ${longPct.roundToInt()}%")
-                    if (config.holdSwipeEnabled) {
-                        append(" · ${config.holdSwipeDistancePercent.coerceIn(4f, 80f).roundToInt()}%")
-                    }
+                    if (config.holdSwipeEnabled) append(" · $holdSummaryLabel")
                     append(" · ${angleDeg.roundToInt()}°")
                 },
                 expanded = behaviorExpanded,
@@ -838,28 +837,6 @@ private fun MainSettingsContent(
                     enabled = config.masterEnabled,
                     onCheckedChange = { on -> onConfigChange(config.copy(holdSwipeEnabled = on)) },
                 )
-                AnimatedVisibility(
-                    visible = config.holdSwipeEnabled,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    val holdPct = config.holdSwipeDistancePercent.coerceIn(4f, 80f)
-                    HyperSliderRow(
-                        label = stringResource(R.string.slider_hold_swipe_distance),
-                        valueText = "${holdPct.roundToInt()}%",
-                        value = holdPct,
-                        defaultValue = defaultConfig.holdSwipeDistancePercent,
-                        valueRange = 4f..80f,
-                        enabled = config.masterEnabled,
-                        onValueChange = {
-                            editingOuterPanel = false
-                            onConfigChange(config.copy(holdSwipeDistancePercent = it))
-                        },
-                        onDragStateChange = {
-                            previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
-                        },
-                    )
-                }
                 AnimatedVisibility(
                     visible = config.holdSwipeEnabled,
                     enter = fadeIn() + expandVertically(),

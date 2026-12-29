@@ -51,7 +51,6 @@
     <string name="slider_long_swipe_hold_off">Off</string>
     <string name="toggle_hold_swipe">Swipe &amp; hold</string>
     <string name="toggle_hold_swipe_sub">Swipe, then rest to fire its own action; its distance is independent of the long swipe</string>
-    <string name="slider_hold_swipe_distance">Hold distance</string>
     <string name="toggle_long_swipe_hold_auto">Auto-fire after hold</string>
     <string name="toggle_long_swipe_hold_auto_sub">On: fire right after the hold tap; Off: release to fire</string>
     <string name="slider_task_switch_sensitivity">Card switch sensitivity</string>

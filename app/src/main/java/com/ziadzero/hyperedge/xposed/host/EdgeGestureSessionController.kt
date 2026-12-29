@@ -544,7 +544,7 @@ internal class EdgeGestureSessionController(
         val handle = config.handleFor(result.side)
         val holdAction = handle.actionFor(result.direction, SwipeLength.HOLD)
         // The hold tier is independent from the long tier: its own enable and distance
-        // (GestureEngine computes holdEligible from holdSwipeDistancePercent).
+        // (GestureEngine sets holdEligible with no distance threshold).
         val inHoldZone = config.holdSwipeEnabled && result.holdEligible &&
             holdAction != EdgeAction.NONE
         if (!inHoldZone) {

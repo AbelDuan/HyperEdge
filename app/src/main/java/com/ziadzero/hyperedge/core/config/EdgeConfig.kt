@@ -21,27 +21,27 @@ object EdgePrefs {
 
 data class HandleConfig(
     val enabled: Boolean = true,
-    val widthDp: Float = 20f,
-    val heightPercent: Float = 48f,
-    val positionPercent: Float = 62f,
+    val widthDp: Float = 20.1063385f,
+    val heightPercent: Float = 65.1116f,
+    val positionPercent: Float = 90f,
     val alpha: Float = 0f,
     val straightAction: EdgeAction = EdgeAction.BACK,
-    val diagonalUpAction: EdgeAction = EdgeAction.RECENTS,
-    val diagonalDownAction: EdgeAction = EdgeAction.CONTROL_CENTER,
+    val diagonalUpAction: EdgeAction = EdgeAction.NOTIFICATIONS,
+    val diagonalDownAction: EdgeAction = EdgeAction.BACK,
     val straightAppPackage: String? = null,
     val diagonalUpAppPackage: String? = null,
     val diagonalDownAppPackage: String? = null,
-    val longStraightAction: EdgeAction = EdgeAction.NONE,
-    val longDiagonalUpAction: EdgeAction = EdgeAction.NONE,
-    val longDiagonalDownAction: EdgeAction = EdgeAction.NONE,
+    val longStraightAction: EdgeAction = EdgeAction.BACK,
+    val longDiagonalUpAction: EdgeAction = EdgeAction.TOUCHPAD,
+    val longDiagonalDownAction: EdgeAction = EdgeAction.PREVIOUS_APP,
     val longStraightAppPackage: String? = null,
     val longDiagonalUpAppPackage: String? = null,
     val longDiagonalDownAppPackage: String? = null,
-    val holdStraightAction: EdgeAction = EdgeAction.NONE,
-    val holdDiagonalUpAction: EdgeAction = EdgeAction.NONE,
-    val holdDiagonalDownAction: EdgeAction = EdgeAction.NONE,
+    val holdStraightAction: EdgeAction = EdgeAction.SIDEBAR,
+    val holdDiagonalUpAction: EdgeAction = EdgeAction.LAUNCH_APP,
+    val holdDiagonalDownAction: EdgeAction = EdgeAction.TASK_LIST,
     val holdStraightAppPackage: String? = null,
-    val holdDiagonalUpAppPackage: String? = null,
+    val holdDiagonalUpAppPackage: String? = "cn.paperfly.workbench",
     val holdDiagonalDownAppPackage: String? = null,
 ) {
     fun actionFor(
@@ -195,23 +195,54 @@ data class HandleConfig(
         fun defaultLeft(): HandleConfig = HandleConfig(
             enabled = true,
             widthDp = 20f,
-            heightPercent = 48f,
-            positionPercent = 62f,
+            heightPercent = 65.46142f,
+            positionPercent = 90f,
             alpha = 0f,
             straightAction = EdgeAction.BACK,
-            diagonalUpAction = EdgeAction.PREVIOUS_APP,
-            diagonalDownAction = EdgeAction.NOTIFICATIONS,
+            diagonalUpAction = EdgeAction.NOTIFICATIONS,
+            diagonalDownAction = EdgeAction.BACK,
+            longStraightAction = EdgeAction.BACK,
+            longDiagonalUpAction = EdgeAction.TOUCHPAD,
+            longDiagonalDownAction = EdgeAction.PREVIOUS_APP,
+            holdStraightAction = EdgeAction.SIDEBAR,
+            holdDiagonalUpAction = EdgeAction.LAUNCH_APP,
+            holdDiagonalDownAction = EdgeAction.TASK_LIST,
+            holdDiagonalUpAppPackage = "cn.paperfly.workbench",
         )
 
         fun defaultRight(): HandleConfig = HandleConfig(
             enabled = true,
-            widthDp = 20f,
-            heightPercent = 48f,
-            positionPercent = 62f,
+            widthDp = 20.1063385f,
+            heightPercent = 65.1116f,
+            positionPercent = 90f,
             alpha = 0f,
             straightAction = EdgeAction.BACK,
-            diagonalUpAction = EdgeAction.RECENTS,
-            diagonalDownAction = EdgeAction.CONTROL_CENTER,
+            diagonalUpAction = EdgeAction.NOTIFICATIONS,
+            diagonalDownAction = EdgeAction.BACK,
+            longStraightAction = EdgeAction.BACK,
+            longDiagonalUpAction = EdgeAction.TOUCHPAD,
+            longDiagonalDownAction = EdgeAction.PREVIOUS_APP,
+            holdStraightAction = EdgeAction.SIDEBAR,
+            holdDiagonalUpAction = EdgeAction.LAUNCH_APP,
+            holdDiagonalDownAction = EdgeAction.TASK_LIST,
+            holdDiagonalUpAppPackage = "cn.paperfly.workbench",
+        )
+
+        fun defaultOuterRight(): HandleConfig = HandleConfig(
+            enabled = true,
+            widthDp = 19.905882f,
+            heightPercent = 60.09727f,
+            positionPercent = 90f,
+            alpha = 0f,
+            straightAction = EdgeAction.BACK,
+            diagonalUpAction = EdgeAction.NOTIFICATIONS,
+            diagonalDownAction = EdgeAction.BACK,
+            longStraightAction = EdgeAction.SIDEBAR,
+            longDiagonalUpAction = EdgeAction.PREVIOUS_APP,
+            longDiagonalDownAction = EdgeAction.PREVIOUS_APP,
+            holdStraightAction = EdgeAction.NONE,
+            holdDiagonalUpAction = EdgeAction.NONE,
+            holdDiagonalDownAction = EdgeAction.NONE,
         )
 
         fun fromJsonObject(obj: JSONObject?, fallback: HandleConfig): HandleConfig {
@@ -264,27 +295,48 @@ data class HandleConfig(
     }
 }
 
+/** Default "游戏" rule template (matches the operator's current configuration). */
+private fun defaultGameTemplate(): RuleTemplate = RuleTemplate(
+    id = "tmxk2ue7h",
+    name = "游戏",
+    rule = AppRule(
+        mode = AppRuleMode.CUSTOM,
+        leftOverrides = HandleActionOverrides(
+            diagonalUp = ActionSlotOverride(EdgeAction.NONE),
+            diagonalDown = ActionSlotOverride(EdgeAction.NONE),
+            longStraight = ActionSlotOverride(EdgeAction.SIDEBAR),
+            longDiagonalUp = ActionSlotOverride(EdgeAction.NONE),
+            longDiagonalDown = ActionSlotOverride(EdgeAction.NONE),
+        ),
+        rightOverrides = HandleActionOverrides(
+            diagonalUp = ActionSlotOverride(EdgeAction.NONE),
+            diagonalDown = ActionSlotOverride(EdgeAction.NONE),
+            longDiagonalUp = ActionSlotOverride(EdgeAction.NONE),
+            longDiagonalDown = ActionSlotOverride(EdgeAction.NONE),
+        ),
+    ),
+)
+
 data class EdgeConfig(
     val masterEnabled: Boolean = true,
-    val triggerDistancePercent: Float = 14f,
-    val longSwipeEnabled: Boolean = false,
-    val longSwipeDistancePercent: Float = 38f,
+    val triggerDistancePercent: Float = 30.427225f,
+    val longSwipeEnabled: Boolean = true,
+    val longSwipeDistancePercent: Float = 56.25425f,
     /**
      * How long the finger must stay still at the long-swipe position before the long action
      * fires. 0 disables the wait (the long action commits on release as before).
      */
-    val longSwipeHoldDelayMs: Int = 300,
+    val longSwipeHoldDelayMs: Int = 119,
     /** true: the hold action fires as soon as the delay elapses (after the tap); false: wait for release. */
-    val longSwipeHoldAutoFire: Boolean = false,
+    val longSwipeHoldAutoFire: Boolean = true,
     /**
-     * Swipe-then-hold tier: independent from the long swipe. It has its own enable flag and its
-     * own distance threshold ([holdSwipeDistancePercent]); no relation to longSwipeDistancePercent.
+     * Swipe-then-hold tier: no distance threshold at all. Any swipe that has activated can be
+     * held still for the delay; independent from the long swipe.
      */
     val holdSwipeEnabled: Boolean = true,
-    val holdSwipeDistancePercent: Float = 20f,
-    val diagonalAngleDeg: Float = 32f,
+    val diagonalAngleDeg: Float = 29.362745f,
     val hapticEnabled: Boolean = true,
-    val disableInLandscape: Boolean = true,
+    val disableInLandscape: Boolean = false,
     val showActionBadge: Boolean = false,
     /** Write per-gesture debug traces to logcat; off in normal use. */
     val verboseLogging: Boolean = false,
@@ -293,37 +345,37 @@ data class EdgeConfig(
      * densities and widths, so one percentage pair cannot feel identical on both; null keeps the
      * global value for that panel.
      */
-    val outerScreenTriggerPercent: Float? = null,
-    val outerScreenLongSwipePercent: Float? = null,
+    val outerScreenTriggerPercent: Float? = 24.795097f,
+    val outerScreenLongSwipePercent: Float? = 38.235294f,
     /** Cover-panel handle geometry, per side; null keeps the global handle. */
     val outerLeftHandle: HandleConfig? = null,
-    val outerRightHandle: HandleConfig? = null,
+    val outerRightHandle: HandleConfig? = HandleConfig.defaultOuterRight(),
     val leftHandle: HandleConfig = HandleConfig.defaultLeft(),
     val rightHandle: HandleConfig = HandleConfig.defaultRight(),
     val appRules: Map<String, AppRule> = emptyMap(),
     /** Reusable rule templates; applying one copies its content into the selected apps. */
-    val templates: List<RuleTemplate> = emptyList(),
+    val templates: List<RuleTemplate> = listOf(defaultGameTemplate()),
     /** Packages the user marked as games on top of the system's own game flags. */
-    val customGamePackages: Set<String> = emptySet(),
+    val customGamePackages: Set<String> = setOf("com.tencent.jkchess", "com.droiddeck.launcher"),
     /** Rule template applied to game packages that have no explicit rule of their own. */
-    val gameTemplateId: String? = null,
+    val gameTemplateId: String? = "tmxk2ue7h",
     /** Standalone game-mode rule; takes precedence over [gameTemplateId] for game packages. */
     val gameRule: AppRule? = null,
     /**
      * Recent-task card strip sensitivity, 100 = 32dp of finger travel per card.
      * Higher values need less movement to switch cards.
      */
-    val taskSwitchSensitivityPercent: Float = 100f,
+    val taskSwitchSensitivityPercent: Float = 99.90196f,
     /**
      * How long the finger must stay resting after entering a long swipe before the recent-task
      * card grid opens. A long swipe released immediately still switches to the previous app.
      */
-    val taskCardTriggerDelayMs: Int = 180,
+    val taskCardTriggerDelayMs: Int = 185,
     /**
      * While the recent-task grid is open, exit it automatically when the selected card has not
      * changed for this long. Valid range 1000..3000 ms; default 2000 ms.
      */
-    val taskCardIdleTimeoutMs: Int = 2000,
+    val taskCardIdleTimeoutMs: Int = 1691,
     /** When true the entire edge-gesture indicator animation is suppressed. */
     val hideGestureIndicator: Boolean = false,
 ) {
@@ -423,7 +475,6 @@ data class EdgeConfig(
         return copy(
             triggerDistancePercent = triggerDistancePercent.coerceIn(8f, 45f),
             longSwipeDistancePercent = longSwipeDistancePercent.coerceIn(20f, 80f),
-            holdSwipeDistancePercent = holdSwipeDistancePercent.coerceIn(4f, 80f),
             longSwipeHoldDelayMs = longSwipeHoldDelayMs.coerceIn(0, 1500),
             diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
             leftHandle = leftHandle.sanitized(),
@@ -449,7 +500,6 @@ data class EdgeConfig(
         put("longSwipeHoldDelayMs", longSwipeHoldDelayMs)
         put("longSwipeHoldAutoFire", longSwipeHoldAutoFire)
         put("holdSwipeEnabled", holdSwipeEnabled)
-        put("holdSwipeDistancePercent", holdSwipeDistancePercent.toDouble())
         put("diagonalAngleDeg", diagonalAngleDeg.toDouble())
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
@@ -548,9 +598,7 @@ data class EdgeConfig(
                     longSwipeEnabled = obj.optBoolean("longSwipeEnabled", false),
                     longSwipeHoldDelayMs = obj.optInt("longSwipeHoldDelayMs", 300),
                     longSwipeHoldAutoFire = obj.optBoolean("longSwipeHoldAutoFire", false),
-                    // Pre-246 configs kept the hold distance equal to the long distance.
                     holdSwipeEnabled = obj.optBoolean("holdSwipeEnabled", true),
-                    holdSwipeDistancePercent = obj.optDouble("holdSwipeDistancePercent", longPct.toDouble()).toFloat(),
                     longSwipeDistancePercent = longPct,
                     diagonalAngleDeg = obj.optDouble("diagonalAngleDeg", 32.0).toFloat(),
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),
