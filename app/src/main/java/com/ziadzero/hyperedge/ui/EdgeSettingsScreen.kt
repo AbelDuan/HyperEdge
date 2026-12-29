@@ -482,7 +482,7 @@ private fun MainSettingsContent(
     var dimensionsExpanded by rememberSaveable { mutableStateOf(false) }
     var behaviorExpanded by rememberSaveable { mutableStateOf(false) }
 
-    val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
+    val activeLength = if (config.longSwipeEnabled || config.holdSwipeEnabled) selectedLength else SwipeLength.SHORT
 
     val defaultHandle = remember { HandleConfig() }
     val defaultConfig = remember { EdgeConfig() }
@@ -766,10 +766,13 @@ private fun MainSettingsContent(
                 icon = HyperIcons.TuneSliders,
                 iconTint = Color(0xFF16A366),
                 title = stringResource(R.string.section_behavior),
-                summary = if (config.longSwipeEnabled) {
-                    "${shortPct.roundToInt()}% · ${longPct.roundToInt()}% · ${angleDeg.roundToInt()}°"
-                } else {
-                    "${shortPct.roundToInt()}% · ${angleDeg.roundToInt()}°"
+                summary = buildString {
+                    append("${shortPct.roundToInt()}%")
+                    if (config.longSwipeEnabled) append(" · ${longPct.roundToInt()}%")
+                    if (config.holdSwipeEnabled) {
+                        append(" · ${config.holdSwipeDistancePercent.coerceIn(4f, 80f).roundToInt()}%")
+                    }
+                    append(" · ${angleDeg.roundToInt()}°")
                 },
                 expanded = behaviorExpanded,
                 onToggleExpand = { behaviorExpanded = !behaviorExpanded },
@@ -826,8 +829,39 @@ private fun MainSettingsContent(
                         },
                     )
                 }
+                HyperToggleRow(
+                    icon = HyperIcons.TouchApp,
+                    iconTint = Color(0xFF7C4DFF),
+                    title = stringResource(R.string.toggle_hold_swipe),
+                    subtitle = stringResource(R.string.toggle_hold_swipe_sub),
+                    checked = config.holdSwipeEnabled,
+                    enabled = config.masterEnabled,
+                    onCheckedChange = { on -> onConfigChange(config.copy(holdSwipeEnabled = on)) },
+                )
                 AnimatedVisibility(
-                    visible = config.longSwipeEnabled,
+                    visible = config.holdSwipeEnabled,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    val holdPct = config.holdSwipeDistancePercent.coerceIn(4f, 80f)
+                    HyperSliderRow(
+                        label = stringResource(R.string.slider_hold_swipe_distance),
+                        valueText = "${holdPct.roundToInt()}%",
+                        value = holdPct,
+                        defaultValue = defaultConfig.holdSwipeDistancePercent,
+                        valueRange = 4f..80f,
+                        enabled = config.masterEnabled,
+                        onValueChange = {
+                            editingOuterPanel = false
+                            onConfigChange(config.copy(holdSwipeDistancePercent = it))
+                        },
+                        onDragStateChange = {
+                            previewMode = if (it) PreviewOverlayMode.LONG_SWIPE_DISTANCE else PreviewOverlayMode.NONE
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = config.holdSwipeEnabled,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
@@ -846,7 +880,7 @@ private fun MainSettingsContent(
                     )
                 }
                 AnimatedVisibility(
-                    visible = config.longSwipeEnabled,
+                    visible = config.holdSwipeEnabled,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
@@ -861,7 +895,7 @@ private fun MainSettingsContent(
                     )
                 }
                 AnimatedVisibility(
-                    visible = config.longSwipeEnabled,
+                    visible = config.longSwipeEnabled || config.holdSwipeEnabled,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
@@ -879,7 +913,7 @@ private fun MainSettingsContent(
                     )
                 }
                 AnimatedVisibility(
-                    visible = config.longSwipeEnabled,
+                    visible = config.longSwipeEnabled || config.holdSwipeEnabled,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {

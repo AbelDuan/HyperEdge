@@ -83,7 +83,7 @@ fun InteractivePhonePreview(
     val hyper = LocalHyperColors.current
     val primary = MaterialTheme.colorScheme.primary
     val activeHandle = config.handleFor(selectedSide)
-    val activeLength = if (config.longSwipeEnabled) selectedLength else SwipeLength.SHORT
+    val activeLength = if (config.longSwipeEnabled || config.holdSwipeEnabled) selectedLength else SwipeLength.SHORT
     val previewAlpha by animateFloatAsState(
         targetValue = if (config.masterEnabled) 1f else 0.45f,
         animationSpec = tween(200),

@@ -99,7 +99,7 @@ fun AppRuleEditorScreen(
     var pickingDirection by remember { mutableStateOf<GestureDirection?>(null) }
     var pickingAppForDirection by remember { mutableStateOf<GestureDirection?>(null) }
 
-    val activeLength = if (globalConfig.longSwipeEnabled) selectedLength else SwipeLength.SHORT
+    val activeLength = if (globalConfig.longSwipeEnabled || globalConfig.holdSwipeEnabled) selectedLength else SwipeLength.SHORT
 
     Column(
         modifier = Modifier
@@ -385,7 +385,7 @@ fun AppRuleEditorScreen(
                 )
 
                 HyperSection(title = stringResource(R.string.per_app_actions_section)) {
-                    if (globalConfig.longSwipeEnabled) {
+                    if (globalConfig.longSwipeEnabled || globalConfig.holdSwipeEnabled) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

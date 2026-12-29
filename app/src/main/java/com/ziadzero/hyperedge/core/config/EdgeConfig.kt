@@ -65,10 +65,8 @@ data class HandleConfig(
         }
     }
 
-    /** The long zone exists when either the immediate long slot or the hold slot has an action. */
     fun hasLongActionFor(direction: GestureDirection): Boolean =
-        actionFor(direction, SwipeLength.LONG) != EdgeAction.NONE ||
-            actionFor(direction, SwipeLength.HOLD) != EdgeAction.NONE
+        actionFor(direction, SwipeLength.LONG) != EdgeAction.NONE
 
     fun appPackageFor(
         direction: GestureDirection,
@@ -278,6 +276,12 @@ data class EdgeConfig(
     val longSwipeHoldDelayMs: Int = 300,
     /** true: the hold action fires as soon as the delay elapses (after the tap); false: wait for release. */
     val longSwipeHoldAutoFire: Boolean = false,
+    /**
+     * Swipe-then-hold tier: independent from the long swipe. It has its own enable flag and its
+     * own distance threshold ([holdSwipeDistancePercent]); no relation to longSwipeDistancePercent.
+     */
+    val holdSwipeEnabled: Boolean = true,
+    val holdSwipeDistancePercent: Float = 20f,
     val diagonalAngleDeg: Float = 32f,
     val hapticEnabled: Boolean = true,
     val disableInLandscape: Boolean = true,
@@ -419,6 +423,7 @@ data class EdgeConfig(
         return copy(
             triggerDistancePercent = triggerDistancePercent.coerceIn(8f, 45f),
             longSwipeDistancePercent = longSwipeDistancePercent.coerceIn(20f, 80f),
+            holdSwipeDistancePercent = holdSwipeDistancePercent.coerceIn(4f, 80f),
             longSwipeHoldDelayMs = longSwipeHoldDelayMs.coerceIn(0, 1500),
             diagonalAngleDeg = diagonalAngleDeg.coerceIn(15f, 65f),
             leftHandle = leftHandle.sanitized(),
@@ -443,6 +448,8 @@ data class EdgeConfig(
         put("longSwipeDistancePercent", longSwipeDistancePercent.toDouble())
         put("longSwipeHoldDelayMs", longSwipeHoldDelayMs)
         put("longSwipeHoldAutoFire", longSwipeHoldAutoFire)
+        put("holdSwipeEnabled", holdSwipeEnabled)
+        put("holdSwipeDistancePercent", holdSwipeDistancePercent.toDouble())
         put("diagonalAngleDeg", diagonalAngleDeg.toDouble())
         put("hapticEnabled", hapticEnabled)
         put("disableInLandscape", disableInLandscape)
@@ -541,6 +548,9 @@ data class EdgeConfig(
                     longSwipeEnabled = obj.optBoolean("longSwipeEnabled", false),
                     longSwipeHoldDelayMs = obj.optInt("longSwipeHoldDelayMs", 300),
                     longSwipeHoldAutoFire = obj.optBoolean("longSwipeHoldAutoFire", false),
+                    // Pre-246 configs kept the hold distance equal to the long distance.
+                    holdSwipeEnabled = obj.optBoolean("holdSwipeEnabled", true),
+                    holdSwipeDistancePercent = obj.optDouble("holdSwipeDistancePercent", longPct.toDouble()).toFloat(),
                     longSwipeDistancePercent = longPct,
                     diagonalAngleDeg = obj.optDouble("diagonalAngleDeg", 32.0).toFloat(),
                     hapticEnabled = obj.optBoolean("hapticEnabled", true),

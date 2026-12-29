@@ -86,6 +86,8 @@ class GestureEngine {
             val appPackage: String? = null,
             val swipeLength: SwipeLength = SwipeLength.SHORT,
             val justEnteredLong: Boolean = false,
+            /** Swipe reached the independent hold-tier distance (config.holdSwipeDistancePercent). */
+            val holdEligible: Boolean = false,
         ) : GestureEvent
 
         data class Commit(
@@ -286,7 +288,8 @@ class GestureEngine {
         val progress = (effOffset / triggerPx).coerceIn(0f, MAX_PROGRESS)
         val handle = config.handleFor(activeSide)
 
-        val longCandidate = config.longSwipeEnabled && handle.hasLongActionFor(currentDirection)
+        val longCandidate = config.longSwipeEnabled &&
+            handle.actionFor(currentDirection, SwipeLength.LONG) != EdgeAction.NONE
         val effectiveLongPct = maxOf(
             config.longSwipeDistancePercent,
             config.triggerDistancePercent + MIN_LONG_GAP_PERCENT,
@@ -316,6 +319,10 @@ class GestureEngine {
 
         val action = actionFor(handle, currentDirection, swipeLength)
         val appPackage = handle.appPackageFor(currentDirection, swipeLength)
+        val holdAction = handle.actionFor(currentDirection, SwipeLength.HOLD)
+        val holdThresholdPx = swipeReference() * (config.holdSwipeDistancePercent / 100f)
+        val holdEligible = config.holdSwipeEnabled && holdAction != EdgeAction.NONE &&
+            effOffset >= holdThresholdPx
 
         return GestureEvent.Update(
             side = activeSide,
@@ -329,6 +336,7 @@ class GestureEngine {
             appPackage = appPackage,
             swipeLength = swipeLength,
             justEnteredLong = justEnteredLong,
+            holdEligible = holdEligible,
         )
     }
 
@@ -360,7 +368,12 @@ class GestureEngine {
         val anchorX = downX
         val anchorY = downY
         val handle = config.handleFor(side)
-        val resolvedLength = if (armed && config.longSwipeEnabled && handle.hasLongActionFor(dir)) {
+        // A long zone only exists when the LONG slot actually holds an action. Otherwise a
+        // slightly longer swipe must still resolve to the short action instead of dying in an
+        // empty long tier.
+        val resolvedLength = if (armed && config.longSwipeEnabled &&
+            handle.actionFor(dir, SwipeLength.LONG) != EdgeAction.NONE
+        ) {
             swipeLength
         } else {
             SwipeLength.SHORT

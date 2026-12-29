@@ -399,3 +399,14 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
 
 `257 = SOURCE_KEYBOARD(0x100) | SOURCE_CLASS_BUTTON(0x1)`。模块原用 `SOURCE_KEYBOARD` 单值（0x100，
 类位为 0），现改为 `SOURCE_KEYBOARD or SOURCE_CLASS_BUTTON`，其余字段本就一致。
+
+## 滑动停住独立档（v1.4.0-fork.246）
+
+- `EdgeConfig.holdSwipeEnabled`（默认 true）+ `holdSwipeDistancePercent`（默认 20%，4–80%），
+  完全独立于 `longSwipeEnabled` / `longSwipeDistancePercent`。
+- `GestureEngine` 在 `Update` 里给出 `holdEligible`（= holdSwipeEnabled && HOLD 槽有动作 &&
+  effOffset ≥ holdSwipeDistancePercent 阈值）。会话层只看 `holdEligible` 启动停住计时，
+  停住到点后（或自动触发时）提交 HOLD 槽动作，与当前 short/long 档无关。
+- 长滑（LONG）槽为空时，越过长滑距离不再切入 LONG（仍按 SHORT）；避免「滑远一点什么都不执行」。
+- 停住释放：即使引擎在 UP 返回 Cancel（未达短滑阈值），只要 hold 已就绪也提交 HOLD 槽动作。
+- 设置：长滑开关+长滑距离；滑动停住开关+停住距离+停住延迟+停住后自动触发。

@@ -43,14 +43,17 @@
     <string name="section_gestures">Swipe actions</string>
     <string name="swipe_length_short">Short</string>
     <string name="swipe_length_long">Long</string>
-    <string name="swipe_length_hold">Long hold</string>
+    <string name="swipe_length_hold">Swipe &amp; hold</string>
     <string name="toggle_long_swipe">Long swipe</string>
     <string name="toggle_long_swipe_sub">Swipe deeper for extra actions</string>
     <string name="slider_long_swipe_distance">Long swipe distance</string>
-    <string name="slider_long_swipe_hold">Long-swipe hold delay</string>
+    <string name="slider_long_swipe_hold">Hold delay</string>
     <string name="slider_long_swipe_hold_off">Off</string>
-    <string name="toggle_long_swipe_hold_auto">Auto-fire on hold</string>
-    <string name="toggle_long_swipe_hold_auto_sub">Fire as soon as the hold delay ends (after the tap); off = release to fire</string>
+    <string name="toggle_hold_swipe">Swipe &amp; hold</string>
+    <string name="toggle_hold_swipe_sub">Swipe, then rest to fire its own action; its distance is independent of the long swipe</string>
+    <string name="slider_hold_swipe_distance">Hold distance</string>
+    <string name="toggle_long_swipe_hold_auto">Auto-fire after hold</string>
+    <string name="toggle_long_swipe_hold_auto_sub">On: fire right after the hold tap; Off: release to fire</string>
     <string name="slider_task_switch_sensitivity">Card switch sensitivity</string>
     <string name="slider_task_card_trigger_delay">Card trigger delay</string>
     <string name="slider_task_card_idle_timeout">Task grid timeout</string>

@@ -473,36 +473,34 @@ internal class EdgeGestureSessionController(
         callbacks.onStreamEnded()
         callbacks.runOnOverlayThread { indicatorView?.dismiss() }
 
+        // The hold tier is independent from short/long distance: once the finger rested long
+        // enough at the hold threshold the hold slot is releasable, even when the swipe length
+        // itself never crossed the short arming threshold (release may come as Cancel).
+        val holdRelease = actionMasked == MotionEvent.ACTION_UP && longHoldReady && !longHoldFired &&
+            longHoldAction != EdgeAction.NONE
+        val downEventForAnchor = toRedirect
         if (redirectOnBareTap && wasTrackingOnly) {
             if (toRedirect != null) {
                 callbacks.onRedirect(toRedirect)
             }
+        } else if (holdRelease) {
+            if (config.hapticEnabled && !alreadyFiredHaptic) {
+                callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
+            }
+            callbacks.onCommit(
+                longHoldAction,
+                longHoldPackage,
+                anchor,
+                downEventForAnchor?.rawX ?: 0f,
+                downEventForAnchor?.rawY ?: 0f,
+            )
         } else if (result is GestureEvent.Commit) {
-            // Three tiers: short and long commit immediately; a held long swipe commits the HOLD
-            // slot when it holds an action (the hold delay already tapped and made it ready),
-            // otherwise it falls back to the immediate long slot. Multi-task list opens its card
-            // strip on hold and finishes through finishTaskCardMode, never here.
-            val handle = config.handleFor(result.side)
-            val holdAction = if (config.longSwipeEnabled && longHoldReady &&
-                result.swipeLength == SwipeLength.LONG
-            ) {
-                handle.actionFor(result.direction, SwipeLength.HOLD)
-            } else {
-                EdgeAction.NONE
-            }
-            val usingHold = holdAction != EdgeAction.NONE
-            val action = if (usingHold) holdAction else result.action
-            val appPackage = if (usingHold) {
-                handle.appPackageFor(result.direction, SwipeLength.HOLD)
-            } else {
-                result.appPackage
-            }
-            if (action != EdgeAction.NONE && !longHoldFired) {
+            if (result.action != EdgeAction.NONE && !longHoldFired) {
                 if (config.hapticEnabled && !alreadyFiredHaptic) {
                     callbacks.runOnOverlayThread { callbacks.onHapticHandUp() }
                 }
                 callbacks.onCommit(
-                    action, appPackage, anchor, result.anchorX, result.anchorY,
+                    result.action, result.appPackage, anchor, result.anchorX, result.anchorY,
                 )
             }
         }
@@ -545,10 +543,11 @@ internal class EdgeGestureSessionController(
         val delayMs = config.longSwipeHoldDelayMs
         val handle = config.handleFor(result.side)
         val holdAction = handle.actionFor(result.direction, SwipeLength.HOLD)
-        val longAction = handle.actionFor(result.direction, SwipeLength.LONG)
-        val inLongZone = config.longSwipeEnabled && result.swipeLength == SwipeLength.LONG &&
-            (longAction != EdgeAction.NONE || holdAction != EdgeAction.NONE)
-        if (!inLongZone || holdAction == EdgeAction.NONE) {
+        // The hold tier is independent from the long tier: its own enable and distance
+        // (GestureEngine computes holdEligible from holdSwipeDistancePercent).
+        val inHoldZone = config.holdSwipeEnabled && result.holdEligible &&
+            holdAction != EdgeAction.NONE
+        if (!inHoldZone) {
             cancelLongHold()
             longHoldReady = false
             longHoldAction = EdgeAction.NONE
