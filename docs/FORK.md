@@ -354,3 +354,12 @@ MAJ*10000000 + MIN*100000 + PAT*10000 + forkBuild
   延迟未到松手 → 长滑不提交。
 - `longSwipeHoldDelayMs == 0`：进入长滑区立即就绪并震，等于旧行为。
 - `TASK_SWITCH`：保留进入长滑时的即时震动（随后是卡片停顿流程）。
+
+## 长滑统一与容差（v1.4.0-fork.242）
+
+- 多任务快捷切换（`TASK_SWITCH`）与普通长滑共用 `longSwipeHoldDelayMs`：
+  延迟到点 → 震动（onHapticHandUp）→ 若是 TASK_SWITCH 立即 `enterTaskCardMode()`，否则
+  置 `longHoldReady` 等松手提交。旧的 `taskCardTriggerDelayMs` 字段保留兼容但不再使用，
+  UI 的「卡片触发延迟」滑块已移除。
+- 停驻容差 `LONG_HOLD_MOVE_SLOP_DP` 5dp → 10dp：手指静止时的自然抖动不应重置计时。
+- 震动语义不变：短滑 armed 即震；长滑只在延迟到点震一次；进入长滑区不震。

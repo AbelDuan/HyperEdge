@@ -868,24 +868,6 @@ private fun MainSettingsContent(
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically(),
                 ) {
-                    val taskDelay = config.taskCardTriggerDelayMs.coerceIn(80, 600)
-                    HyperSliderRow(
-                        label = stringResource(R.string.slider_task_card_trigger_delay),
-                        valueText = "${taskDelay} ms",
-                        value = taskDelay.toFloat(),
-                        defaultValue = defaultConfig.taskCardTriggerDelayMs.toFloat(),
-                        valueRange = 80f..600f,
-                        enabled = config.masterEnabled,
-                        onValueChange = {
-                            onConfigChange(config.copy(taskCardTriggerDelayMs = it.roundToInt()))
-                        },
-                    )
-                }
-                AnimatedVisibility(
-                    visible = config.longSwipeEnabled,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
                     val idleTimeout = config.taskCardIdleTimeoutMs.coerceIn(1000, 3000)
                     HyperSliderRow(
                         label = stringResource(R.string.slider_task_card_idle_timeout),
